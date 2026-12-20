@@ -53,7 +53,7 @@ Riot's docs don't say whether custom games show up in every member's match list.
 
 **User flow** (paste as is, and add the screenshots from step 3):
 
-> 1. A player opens the Club scrims page and presses Sign in with Riot.
+> 1. A player opens the Team scrims page, reads the notice next to the button that linking their Riot account makes their player data public, and presses Sign in with Riot.
 > 2. They log in on Riot's page and agree to share their data.
 > 3. Our backend reads their match list and match details.
 > 4. They see their own recent matches.
