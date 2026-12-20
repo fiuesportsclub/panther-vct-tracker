@@ -14,7 +14,7 @@ These rules come from Riot's developer docs and policy pages, checked December 2
 - **You must prove you own the domain.** Riot gives you a text string to upload to your site. There is no other way to verify.
 - **Review usually takes about a week**, and can take up to three weeks.
 - **Credit Riot on the site.** Riot's ["Legal Jibber Jabber" policy](https://www.riotgames.com/en/legal) asks fan projects to show this notice, which is now in every page's footer: "Panther Esports Stats was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project." The same policy bars Riot logos and trademarks in the project's name, domain or social accounts.
-- **One developer account per person.** The application is filed from the applicant's own Riot developer account, which is fine for a club project. The site names Panther Esports as the group that runs it.
+- **One developer account per person.** The application is filed from the applicant's own Riot developer account, which is fine for a club project. The repo and site are owned by the applicant's personal GitHub account (`trickypenny8285`), and Panther Esports is the first team using it.
 
 Sources: [VALORANT docs](https://developer.riotgames.com/docs/valorant), [VALORANT API policy](https://support-developer.riotgames.com/hc/en-us/articles/22698769097107-VALORANT), [Production key applications](https://support-developer.riotgames.com/hc/en-us/articles/22801383038867-Production-Key-Applications), [FAQs](https://developer.riotgames.com/docs/faqs).
 
@@ -45,7 +45,7 @@ Riot's docs don't say whether custom games show up in every member's match list.
 
 **Product description** (paste as is):
 
-> Panther Esports Stats is a free, non-commercial website built and run by members of Panther Esports, the student esports club at Florida International University (FIU). It is open to any VALORANT player and any team. Any player can sign in with Riot Sign On to see their own recent matches. Any player can also create a team, or join one with an invite code from its captain. Custom games where at least three signed-in teammates played on the same side count as that team's scrims, and are combined into practice stats that only that team's members can see: agent comps by map, round win rate by buy type (from team loadout value), pistol rounds, how rounds were won or lost, and how often each agent used their ultimate and the round win rate when they did. Panther Esports is the first team using it, and we plan to share it with other collegiate and amateur teams.
+> Panther Esports Stats is a free, non-commercial website built and run by a member of Panther Esports, the student esports club at Florida International University (FIU). It is open to any VALORANT player and any team. Any player can sign in with Riot Sign On to see their own recent matches. Any player can also create a team, or join one with an invite code from its captain. Custom games where at least three signed-in teammates played on the same side count as that team's scrims, and are combined into practice stats that only that team's members can see: agent comps by map, round win rate by buy type (from team loadout value), pistol rounds, how rounds were won or lost, and how often each agent used their ultimate and the round win rate when they did. Panther Esports is the first team using it, and we plan to share it with other collegiate and amateur teams.
 >
 > Players are only included after they opt in through RSO. We show a player's personal match list only to that player. For anyone who has not signed in, including everyone on the other team in a scrim, we keep only team totals that can't identify anyone (for example, the other team's total loadout value in a round). We never store or show their names or account IDs. There is no scouting: the site never shows an opponent's stats. Members can stop sharing and have their data deleted from the site at any time. There are no ads, no payments and no betting use.
 
@@ -76,9 +76,9 @@ GitHub Pages only serves static files, but RSO needs a server to keep the client
 
 Riot checks a file named `riot.txt` at the **root** of your site, for example `https://example.com/riot.txt` ([how to verify](https://developer.riotgames.com/how-to-verify-site.html)). The file holds a text string that Riot gives you after you apply.
 
-This repo's site is served at `https://fiuesportsclub.github.io/panther-vct-tracker/`, so a file in `site/` ends up under `/panther-vct-tracker/` and not at the root. There are two ways to fix that:
+This repo's site is served at `https://trickypenny8285.github.io/panther-vct-tracker/`, so a file in `site/` ends up under `/panther-vct-tracker/` and not at the root. There are two ways to fix that:
 
-- **Free:** create a public repo named exactly `fiuesportsclub.github.io` and put `riot.txt` in it. GitHub serves that repo at the root, `https://fiuesportsclub.github.io/riot.txt`. Riot's page doesn't say whether it accepts github.io addresses, so this might be refused.
+- **Free:** create a public repo named exactly `trickypenny8285.github.io` and put `riot.txt` in it. GitHub serves that repo at the root, `https://trickypenny8285.github.io/riot.txt`. Riot's page doesn't say whether it accepts github.io addresses, so this might be refused.
 - **About $10–15 a year:** buy a domain and point this repo's Pages site at it (*Settings → Pages → Custom domain*). The site is then at the domain's root, so `riot.txt` can go in `site/`. Riot is sure to accept this.
 
 After Riot verifies the site, its guide says to take the file down.
