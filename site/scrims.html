@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Club Scrims · Panther Esports Stats</title>
+  <title>Team Scrims · Panther Esports Stats</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="viz-root">
     <header>
       <div>
-        <h1>Club Scrims</h1>
-        <p class="sub">Practice stats for Panther Esports, the student esports club at FIU, from the custom games our own members play. Each member chooses to share their match data by signing in with their Riot account.</p>
+        <h1>Team Scrims</h1>
+        <p class="sub">Practice stats for VALORANT teams, built from the custom games their own players play. Any team can use it, and Panther Esports, the student esports club at FIU, is the first. Each player chooses to share their match data by signing in with their Riot account.</p>
       </div>
-      <nav class="nav" aria-label="Pages"><a href="index.html">VCT pro stats</a><a href="scrims.html" aria-current="page">Club scrims</a></nav>
+      <nav class="nav" aria-label="Pages"><a href="index.html">VCT pro stats</a><a href="scrims.html" aria-current="page">Team scrims</a></nav>
     </header>
 
     <div class="banner">
@@ -22,12 +22,12 @@
 
     <section class="signin">
       <div>
-        <h2>Share your matches with the club</h2>
-        <p class="note">Any VALORANT player can sign in with Riot to see their own recent matches on a personal page. Panther Esports members who sign in also add their custom games to the club's scrim stats. We read the match history of your account only. You can stop sharing at any time from this page, and we delete your data within 7 days.</p>
+        <h2>Share your matches with your team</h2>
+        <p class="note">Any VALORANT player can sign in with Riot to see their own recent matches on a personal page. Any player can also create a team, or join one with an invite code from its captain, and their custom games then count toward that team's scrim stats. We read the match history of your account only. You can stop sharing at any time from this page, and we delete your data within 7 days.</p>
         <ol class="steps">
           <li>Press <strong>Sign in with Riot</strong> and log in on Riot's own page. We never see your password.</li>
-          <li>A custom game counts as a club scrim when at least three signed-in members played on the same team.</li>
-          <li>Team stats appear below. Players on the other team are never named or shown one by one.</li>
+          <li>Create a team or join one with your captain's invite code. A custom game counts as a scrim for your team when at least three signed-in teammates played on the same side.</li>
+          <li>Only your team's members see its stats. Players on the other side are never named or shown one by one. The sample below shows Panther Esports.</li>
         </ol>
       </div>
       <div class="signin-actions">
@@ -46,13 +46,13 @@
 
     <section>
       <h2>Recent scrims</h2>
-      <p class="note">Opponents are listed by the team name our captain enters, never by player.</p>
+      <p class="note">Opponents are listed by the team name the captain enters, never by player.</p>
       <div class="table-wrap"><table id="recent"></table></div>
     </section>
 
     <section>
-      <h2>Our agent comps by map</h2>
-      <p class="note">Every five-agent comp we ran, with map and round win rates on each side.</p>
+      <h2>Team agent comps by map</h2>
+      <p class="note">Every five-agent comp the team ran, with map and round win rates on each side.</p>
       <div class="table-wrap"><table id="comps"></table></div>
     </section>
 
@@ -90,12 +90,13 @@
 
     <section>
       <h2>My matches</h2>
-      <p class="note">Only you see this part, after you sign in. The sample shows what a member would see.</p>
+      <p class="note">Only you see this part, after you sign in. The sample shows what a player would see.</p>
       <div class="table-wrap"><table id="mine"></table></div>
     </section>
 
     <footer>
-      <p><a href="terms.html">Terms of Service</a> · <a href="privacy.html">Privacy Policy</a> · Non-commercial student club project.</p>
+      <p><a href="terms.html">Terms of Service</a> · <a href="privacy.html">Privacy Policy</a> · Free and non-commercial, built by a Panther Esports member at FIU.</p>
+      <p>Panther Esports Stats was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
       <p>Panther Esports Stats isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
     </footer>
     <div id="tooltip" role="tooltip" hidden></div>

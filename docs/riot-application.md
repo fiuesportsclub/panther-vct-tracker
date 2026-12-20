@@ -1,6 +1,6 @@
-# Riot production key application: Club scrims
+# Riot production key application: Team scrims
 
-This is everything needed to apply for a Riot **production key** for the Club scrims page (`site/scrims.html`). Until Riot approves it, the page runs on made-up sample data.
+This is everything needed to apply for a Riot **production key** for the Team scrims page (`site/scrims.html`). Until Riot approves it, the page runs on made-up sample data.
 
 ## What Riot requires
 
@@ -8,11 +8,13 @@ These rules come from Riot's developer docs and policy pages, checked December 2
 
 - **VALORANT has no personal keys.** Only production keys are offered, and personal-key applications for VALORANT are rejected.
 - **Every VALORANT app must use Riot Sign On (RSO).** Players opt in on Riot's own login page, and RSO is only available with a production key.
-- **The app must be public.** Riot does not approve apps that are "designed for personal use only." That is why anyone can sign in to see their own matches, and the club stats are one feature on top of that.
+- **The app must be public and not exclusive.** Riot does not approve apps that are "designed for personal use only." That is why any player can sign in to see their own matches, and any team can use the scrim stats. Panther Esports is the first team, not the only one.
 - **No scouting.** Riot does not allow showing an opponent's stats before a match. The page never names or lists players from the other team.
 - **You need a working website.** A GitHub repo or source code is not enough. Before approval you can show placeholder data, screenshots or a video. The site must link to its Terms of Service and Privacy Policy.
 - **You must prove you own the domain.** Riot gives you a text string to upload to your site. There is no other way to verify.
 - **Review usually takes about a week**, and can take up to three weeks.
+- **Credit Riot on the site.** Riot's ["Legal Jibber Jabber" policy](https://www.riotgames.com/en/legal) asks fan projects to show this notice, which is now in every page's footer: "Panther Esports Stats was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project." The same policy bars Riot logos and trademarks in the project's name, domain or social accounts.
+- **One developer account per person.** The application is filed from the applicant's own Riot developer account, which is fine for a club project. The repo and site are owned by the applicant's personal GitHub account (`trickypenny8285`), and Panther Esports is the first team using it.
 
 Sources: [VALORANT docs](https://developer.riotgames.com/docs/valorant), [VALORANT API policy](https://support-developer.riotgames.com/hc/en-us/articles/22698769097107-VALORANT), [Production key applications](https://support-developer.riotgames.com/hc/en-us/articles/22801383038867-Production-Key-Applications), [FAQs](https://developer.riotgames.com/docs/faqs).
 
@@ -43,7 +45,7 @@ Riot's docs don't say whether custom games show up in every member's match list.
 
 **Product description** (paste as is):
 
-> Panther Esports Stats is a free, non-commercial website run by Panther Esports, the student esports club at Florida International University (FIU). Any VALORANT player can sign in with Riot Sign On to see their own recent matches. When club members sign in, the custom games they play together as a team (scrims) are combined into team practice stats: our agent comps by map, round win rate by buy type (from team loadout value), pistol rounds, how rounds were won or lost, and how often each of our agents used their ultimate and the round win rate when they did. These stats help our team review practice and plan what to work on.
+> Panther Esports Stats is a free, non-commercial website built and run by a member of Panther Esports, the student esports club at Florida International University (FIU). It is open to any VALORANT player and any team. Any player can sign in with Riot Sign On to see their own recent matches. Any player can also create a team, or join one with an invite code from its captain. Custom games where at least three signed-in teammates played on the same side count as that team's scrims, and are combined into practice stats that only that team's members can see: agent comps by map, round win rate by buy type (from team loadout value), pistol rounds, how rounds were won or lost, and how often each agent used their ultimate and the round win rate when they did. Panther Esports is the first team using it, and we plan to share it with other collegiate and amateur teams.
 >
 > Players are only included after they opt in through RSO. We show a player's personal match list only to that player. For anyone who has not signed in, including everyone on the other team in a scrim, we keep only team totals that can't identify anyone (for example, the other team's total loadout value in a round). We never store or show their names or account IDs. There is no scouting: the site never shows an opponent's stats. Members can stop sharing and have their data deleted from the site at any time. There are no ads, no payments and no betting use.
 
@@ -54,12 +56,13 @@ Riot's docs don't say whether custom games show up in every member's match list.
 > 1. A player opens the Club scrims page and presses Sign in with Riot.
 > 2. They log in on Riot's page and agree to share their data.
 > 3. Our backend reads their match list and match details.
-> 4. They see their own recent matches. If they are a club member, custom games where at least three signed-in members were on the same team are added to the team's scrim stats.
-> 5. They can press "Stop sharing and delete my data" at any time.
+> 4. They see their own recent matches.
+> 5. Optionally, they create a team or join one with an invite code. Custom games where at least three signed-in teammates were on the same side are added to that team's scrim stats, which only its members can see.
+> 6. They can press "Stop sharing and delete my data" at any time.
 
 **Monetization:** None. The site is free, with no ads and no paid features.
 
-**Expected users:** about 30 to 60 club members at first. Usage is light: match history is refreshed after scrims, not polled constantly.
+**Expected users:** about 30 to 60 players from Panther Esports at first, then other teams that sign up. Usage is light: match history is refreshed after scrims, not polled constantly.
 
 ## What gets built after approval
 
@@ -73,9 +76,9 @@ GitHub Pages only serves static files, but RSO needs a server to keep the client
 
 Riot checks a file named `riot.txt` at the **root** of your site, for example `https://example.com/riot.txt` ([how to verify](https://developer.riotgames.com/how-to-verify-site.html)). The file holds a text string that Riot gives you after you apply.
 
-This repo's site is served at `https://fiuesportsclub.github.io/panther-vct-tracker/`, so a file in `site/` ends up under `/panther-vct-tracker/` and not at the root. There are two ways to fix that:
+This repo's site is served at `https://trickypenny8285.github.io/panther-vct-tracker/`, so a file in `site/` ends up under `/panther-vct-tracker/` and not at the root. There are two ways to fix that:
 
-- **Free:** create a public repo named exactly `fiuesportsclub.github.io` and put `riot.txt` in it. GitHub serves that repo at the root, `https://fiuesportsclub.github.io/riot.txt`. Riot's page doesn't say whether it accepts github.io addresses, so this might be refused.
+- **Free:** create a public repo named exactly `trickypenny8285.github.io` and put `riot.txt` in it. GitHub serves that repo at the root, `https://trickypenny8285.github.io/riot.txt`. Riot's page doesn't say whether it accepts github.io addresses, so this might be refused.
 - **About $10–15 a year:** buy a domain and point this repo's Pages site at it (*Settings → Pages → Custom domain*). The site is then at the domain's root, so `riot.txt` can go in `site/`. Riot is sure to accept this.
 
 After Riot verifies the site, its guide says to take the file down.

@@ -1,6 +1,6 @@
 "use strict";
 
-/* Club scrims page. Until Riot approves the app, the data below is made up by a seeded generator.
+/* Team scrims page. Until Riot approves the app, the data below is made up by a seeded generator.
    Once Sign in with Riot is live, the backend will build the same shape from VAL-MATCH-V1 match data:
    roundResults[].playerStats[].economy.loadoutValue (buy types), roundResults[].playerStats[].ability.ultimateEffects
    (ult use per round), roundResults[].roundResultCode (how the round ended), players[].characterId (comps).
@@ -70,11 +70,11 @@ function sampleData() {
     });
   }
   const mine = [
-    ["2027-03-09", "Club scrim (custom)", "Lotus", "Omen", "18/12/7", 241, "Won 13–9"],
+    ["2027-03-09", "Team scrim (custom)", "Lotus", "Omen", "18/12/7", 241, "Won 13–9"],
     ["2027-03-08", "Competitive", "Bind", "Viper", "14/15/6", 198, "Lost 10–13"],
-    ["2027-03-05", "Club scrim (custom)", "Haven", "Omen", "21/14/4", 266, "Won 13–11"],
+    ["2027-03-05", "Team scrim (custom)", "Haven", "Omen", "21/14/4", 266, "Won 13–11"],
     ["2027-03-04", "Unrated", "Split", "Astra", "9/13/11", 162, "Lost 6–13"],
-    ["2027-03-02", "Club scrim (custom)", "Ascent", "Omen", "16/16/9", 219, "Lost 11–13"],
+    ["2027-03-02", "Team scrim (custom)", "Ascent", "Omen", "16/16/9", 219, "Lost 11–13"],
   ].map(([date, mode, map, agent, kda, acs, result]) => ({ date, mode, map, agent, kda, acs, result }));
   return { sample: true, members_opted_in: 9, scrims: scrims.reverse(), mine };
 }
