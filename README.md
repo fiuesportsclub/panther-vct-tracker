@@ -25,6 +25,10 @@ The loadout used is the highest team value seen while all ten players were still
 ### Ultimate usage
 For each agent: how many ults, the round win rate after an ult, whether the ult came while the team was ahead, even or behind on players, the team's buy at the time, and the round clock.
 
+## Club scrims page
+
+`site/scrims.html` is a second page for Panther Esports' own scrims (custom games). It will use Riot's official VALORANT API with Riot Sign On, so players opt in themselves. Until Riot approves a production key, it shows made-up sample data. The application answers, the domain verification steps and the plan for after approval are in [docs/riot-application.md](docs/riot-application.md). The Terms of Service and Privacy Policy that Riot requires are `site/terms.html` and `site/privacy.html`.
+
 ## What GRID Open Access does and doesn't give us
 
 Open Access includes the **Central Data** and **Series State** APIs only. The Series Events API (the event-by-event feed) and the File Download API are not included. Limits are 6 Series State requests per minute for each series, 180 per minute overall, and 20 Central Data requests per minute. Live data is delayed 5 minutes.
