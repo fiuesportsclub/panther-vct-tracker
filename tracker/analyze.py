@@ -147,6 +147,35 @@ def ults(conn: sqlite3.Connection, ctx: dict) -> list[dict]:
     ]
 
 
+def ult_rounds(conn: sqlite3.Connection, ctx: dict) -> list[dict]:
+    """Team-rounds in which the team used a given agent's ult, split by whether the other team
+    also used that same agent's ult in the same round (a "mirror"). Rounds whose ult could not
+    be placed in one round for sure are left out."""
+    won = {(r["game_id"], r["round_no"], r["team_id"]): r["won"]
+           for r in conn.execute("SELECT game_id, round_no, team_id, won FROM rounds")}
+    used: dict[tuple, set] = collections.defaultdict(set)  # (game, round, agent) -> teams that ulted
+    for u in conn.execute("""SELECT DISTINCT game_id, round_no, team_id, agent FROM ult_uses
+                             WHERE round_no IS NOT NULL AND round_uncertain = 0 AND agent IS NOT NULL"""):
+        used[(u["game_id"], u["round_no"], u["agent"])].add(u["team_id"])
+    agg: dict[tuple, collections.Counter] = collections.defaultdict(collections.Counter)
+    for (gid, rnd, agent), teams in used.items():
+        c = ctx.get(gid)
+        if not c:
+            continue
+        mirror = len(teams) > 1
+        for team in teams:
+            outcome = won.get((gid, rnd, team))
+            if outcome is None:
+                continue
+            key = (c["map"], c["region"], c["event"], c["patch"], agent, mirror)
+            agg[key]["rounds"] += 1
+            agg[key]["won"] += outcome
+    return [
+        {"map": k[0], "region": k[1], "event": k[2], "patch": k[3], "agent": k[4], "mirror": k[5], **dict(v)}
+        for k, v in sorted(agg.items())
+    ]
+
+
 def build(conn: sqlite3.Connection, out: pathlib.Path = SITE_DATA) -> dict:
     ctx = _map_context(conn)
     data = {
@@ -162,6 +191,7 @@ def build(conn: sqlite3.Connection, out: pathlib.Path = SITE_DATA) -> dict:
         "comps": comps(conn, ctx),
         "buys": buys(conn, ctx),
         "ults": ults(conn, ctx),
+        "ult_rounds": ult_rounds(conn, ctx),
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, separators=(",", ":")))

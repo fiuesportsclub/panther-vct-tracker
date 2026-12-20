@@ -91,6 +91,20 @@ class TrackerTests(unittest.TestCase):
         buys = {(b["team"], b["buy"], b["opp_buy"]): b["won"] for b in data["buys"]}
         self.assertEqual(buys, {("A", "Full buy", "Eco"): 1, ("B", "Eco", "Full buy"): 0})
 
+    def test_ult_rounds_drop_mirrors(self):
+        self.conn.execute("INSERT INTO maps (game_id, series_id, map, finished) VALUES ('g1','s1','Ascent',1)")
+        for rnd, a_won in ((3, 1), (4, 0), (5, 1)):
+            self.conn.execute("INSERT INTO rounds VALUES ('g1', ?, 'A', 'attacker', ?, NULL)", (rnd, a_won))
+            self.conn.execute("INSERT INTO rounds VALUES ('g1', ?, 'B', 'defender', ?, NULL)", (rnd, 1 - a_won))
+        ults = [(3, "A", "Neon"), (4, "A", "Neon"), (4, "B", "Neon"), (5, "B", "Sova"), (5, "A", "Neon")]
+        for rnd, team, agent in ults:
+            self.conn.execute(
+                "INSERT INTO ult_uses (game_id, round_no, round_uncertain, team_id, player_id, agent, points_before)"
+                " VALUES ('g1', ?, 0, ?, ?, ?, 7)", (rnd, team, team + agent, agent))
+        rows = analyze.ult_rounds(self.conn, analyze._map_context(self.conn))
+        neon = {r["mirror"]: (r["rounds"], r["won"]) for r in rows if r["agent"] == "Neon"}
+        self.assertEqual(neon, {False: (2, 2), True: (2, 1)})  # rounds 3 and 5 count; round 4 is a mirror
+
     def test_sample_pipeline(self):
         sample.fill(self.conn, seed=1, n_series=3)
         out = pathlib.Path(self.tmp.name) / "data.json"

@@ -55,6 +55,13 @@
     <section>
       <h2>Ultimate usage</h2>
       <p class="note">An ult is counted when a player's ultimate points drop between two polls, about 10 seconds apart, so timing is approximate. Player advantage is players alive on the ulting team minus the enemy, at the first poll after the ult. Only matches captured live are included.</p>
+      <div class="ult-pick">
+        <h3>Round win rate when a team ults, mirror rounds left out</h3>
+        <p class="note">Rounds where the team used this agent's ult. A round is dropped when both teams used this same agent's ult in it. A round still counts if the other team had the agent but didn't ult.</p>
+        <label class="inline">Agent <select id="f-ult-agent"></select></label>
+        <div id="ult-pick-result" class="kpis"></div>
+      </div>
+      <h3>All agents</h3>
       <div class="table-wrap"><table id="ult-agents"></table></div>
       <div class="two-col">
         <div>

@@ -87,3 +87,5 @@ footer { color: var(--text-secondary); font-size: 12px; margin-top: 24px; max-wi
 #tooltip { position: fixed; pointer-events: none; z-index: 10; background: var(--text-primary); color: var(--surface-1);
   padding: 6px 9px; border-radius: 6px; font-size: 12px; max-width: 280px; }
 @media (forced-colors: active) { .fill { background: CanvasText !important; } }
+.ult-pick { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin: 12px 0 8px; }
+.ult-pick .kpis { margin-top: 10px; }

@@ -174,17 +174,23 @@ function renderUlts() {
     adv[r.advantage].n += r.decided || 0; adv[r.advantage].won += r.round_won || 0;
     clock[r.clock] = (clock[r.clock] || 0) + r.uses;
   }
+  const clean = {};
+  for (const r of (DATA.ult_rounds || []).filter((x) => match(x) && !x.mirror)) {
+    clean[r.agent] = clean[r.agent] || { n: 0, won: 0 };
+    clean[r.agent].n += r.rounds; clean[r.agent].won += r.won;
+  }
   const list = [...agents.values()].sort((a, b) => b.uses - a.uses);
   const table = $("ult-agents");
   if (!list.length) {
     table.innerHTML = `<tr><td class="empty">No ults captured for these filters yet. Ult data only comes from matches the tracker watched live.</td></tr>`;
   } else {
-    table.innerHTML = `<thead><tr><th>Agent</th><th class="num">Ults</th><th>Round won after ult</th>
+    table.innerHTML = `<thead><tr><th>Agent</th><th class="num">Ults</th><th>Round won after ult</th><th class="num">No mirror</th>
       <th class="num">Used ahead</th><th class="num">Even</th><th class="num">Behind</th><th>Most common buy</th></tr></thead><tbody>` +
       list.map((a) => {
         const top = Object.entries(a.buys).sort((x, y) => y[1] - x[1])[0];
         return `<tr><td>${esc(a.agent)}</td><td class="num">${a.uses}</td>
           <td>${barCell(pct(a.won, a.decided), `${a.won} of ${a.decided} rounds won after a ${a.agent} ult`)}</td>
+          <td class="num" data-tip="${esc(`${clean[a.agent]?.won || 0} of ${clean[a.agent]?.n || 0} rounds, leaving out rounds where both teams used a ${a.agent} ult`)}">${fmtPct(pct(clean[a.agent]?.won || 0, clean[a.agent]?.n || 0))}</td>
           <td class="num">${fmtPct(pct(a.ahead, a.uses))}</td><td class="num">${fmtPct(pct(a.even, a.uses))}</td>
           <td class="num">${fmtPct(pct(a.behind, a.uses))}</td>
           <td>${esc(top ? `${top[0]} (${fmtPct(pct(top[1], a.uses))})` : "–")}</td></tr>`;
@@ -201,10 +207,31 @@ function renderUlts() {
   }).join("");
 }
 
+let ultAgent = "Neon";
+function renderUltPick() {
+  const rows = (DATA.ult_rounds || []).filter((r) => match(r));
+  const agents = [...new Set([...(DATA.ult_rounds || []).map((r) => r.agent), "Neon"])].sort();
+  const sel = $("f-ult-agent");
+  sel.innerHTML = agents.map((a) => `<option${a === ultAgent ? " selected" : ""}>${esc(a)}</option>`).join("");
+  sel.onchange = () => { ultAgent = sel.value; renderUltPick(); };
+  const sum = (mirror) => rows.filter((r) => r.agent === ultAgent && r.mirror === mirror)
+    .reduce((a, r) => ({ n: a.n + r.rounds, won: a.won + r.won }), { n: 0, won: 0 });
+  const clean = sum(false), mirror = sum(true);
+  const tiles = [
+    [fmtPct(pct(clean.won, clean.n)), `Rounds won after a ${ultAgent} ult (no mirror)`],
+    [fmtInt(clean.n), "Team-rounds counted"],
+    [fmtInt(mirror.n / 2), "Mirror rounds left out"],
+  ];
+  $("ult-pick-result").innerHTML = clean.n || mirror.n
+    ? tiles.map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join("")
+    : `<div class="empty">No ${esc(ultAgent)} ults captured for these filters yet. Ult data only comes from matches the tracker watched live.</div>`;
+}
+
 function render() {
   renderComps();
   renderBuys();
   renderUlts();
+  renderUltPick();
 }
 
 fetch("data.json", { cache: "no-cache" })
