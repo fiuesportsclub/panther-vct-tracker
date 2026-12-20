@@ -1,7 +1,9 @@
 name: Update tracker
 
-# Every 30 minutes: store newly finished series, watch any live VCT series (buy types and
-# ults can only be captured live), rebuild the dashboard and publish it to GitHub Pages.
+# Every 30 minutes:
+#   publish: store newly finished series, rebuild the dashboard, publish it to GitHub Pages
+#   live:    watch any live VCT series (buy types and ults can only be captured live),
+#            then publish again with what it captured
 on:
   schedule:
     - cron: "*/30 * * * *"
@@ -30,15 +32,14 @@ env:
   DB_BACKUP_PASSPHRASE: ${{ secrets.DB_BACKUP_PASSPHRASE }}
 
 jobs:
-  update:
+  publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 60
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -49,7 +50,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: data/tracker.db
-          key: tracker-db-${{ github.run_id }}
+          key: tracker-db-${{ github.run_id }}-publish
           restore-keys: tracker-db-
 
       - name: Restore encrypted backup if the cache is gone
@@ -72,15 +73,6 @@ jobs:
         if: env.GRID_API_KEY != ''
         run: python -m tracker collect ${{ inputs.since && format('--since {0}', inputs.since) || '' }}
 
-      - name: Watch live series
-        if: env.GRID_API_KEY != ''
-        run: |
-          if [ -n "${{ inputs.sandbox_series }}" ]; then
-            python -m tracker live --minutes 20 --series "${{ inputs.sandbox_series }}"
-          else
-            python -m tracker live --minutes 320
-          fi
-
       - name: Build dashboard data
         run: |
           if [ -n "$GRID_API_KEY" ]; then
@@ -95,7 +87,57 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: data/tracker.db
-          key: tracker-db-${{ github.run_id }}
+          key: tracker-db-${{ github.run_id }}-publish
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: pages-publish
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: pages-publish
+
+  live:
+    needs: publish
+    if: always() && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore database
+        uses: actions/cache/restore@v4
+        with:
+          path: data/tracker.db
+          key: tracker-db-${{ github.run_id }}-publish
+          restore-keys: tracker-db-
+
+      - name: Watch live series
+        id: watch
+        if: env.GRID_API_KEY != ''
+        run: |
+          if [ -n "${{ inputs.sandbox_series }}" ]; then
+            python -m tracker live --minutes 20 --series "${{ inputs.sandbox_series }}" | tee live.json
+          else
+            python -m tracker live --minutes 300 | tee live.json
+          fi
+          if grep -q '"polls": 0' live.json; then echo "polled=false" >> "$GITHUB_OUTPUT"; else echo "polled=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save database
+        if: always() && steps.watch.outputs.polled == 'true' && hashFiles('data/tracker.db') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/tracker.db
+          key: tracker-db-${{ github.run_id }}-live
 
       - name: Encrypt backup
         if: always() && env.DB_BACKUP_PASSPHRASE != '' && hashFiles('data/tracker.db') != ''
@@ -110,10 +152,19 @@ jobs:
           retention-days: 30
           overwrite: true
 
+      - name: Build dashboard data
+        if: steps.watch.outputs.polled == 'true'
+        run: python -m tracker analyze
       - uses: actions/configure-pages@v5
+        if: steps.watch.outputs.polled == 'true'
       - uses: actions/upload-pages-artifact@v3
+        if: steps.watch.outputs.polled == 'true'
         with:
           path: site
+          name: pages-live
       - name: Deploy to GitHub Pages
         id: deploy
+        if: steps.watch.outputs.polled == 'true'
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: pages-live

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
+import re
 import sqlite3
 import time
 
@@ -22,6 +24,10 @@ from .collect import iso, list_series, store_summary, upsert_series_list
 from .grid import GridClient
 
 log = logging.getLogger("tracker.live")
+
+# Series whose tournament matches this are never auto-watched (the sandbox loop feed, tests).
+# Override with the TRACKER_EXCLUDE environment variable.
+EXCLUDE = re.compile(os.environ.get("TRACKER_EXCLUDE", r"sandbox|test|loop|showmatch"), re.I)
 
 
 def _now() -> dt.datetime:
@@ -117,10 +123,15 @@ def find_live_series(client: GridClient, conn: sqlite3.Connection, lookback_hour
     for n in nodes:
         if n["id"] in done:
             continue
+        tournament = (n.get("tournament") or {}).get("name") or ""
+        if EXCLUDE.search(tournament):
+            log.info("Skipping %s (%s): excluded tournament", n["id"], tournament)
+            continue
         if dt.datetime.fromisoformat(n["startTimeScheduled"].replace("Z", "+00:00")) > now:
             continue
         state = client.series_state(queries.SERIES_LIVE, n["id"]).get("seriesState")
         if state and state.get("started") and not state.get("finished"):
+            log.info("Live: series %s, %s, scheduled %s", n["id"], tournament, n["startTimeScheduled"])
             live.append(n["id"])
     return live
 
@@ -170,6 +181,8 @@ def run(client: GridClient, conn: sqlite3.Connection, budget_minutes: float = 33
             totals["economy"] += found["economy"]
             totals["ults"] += found["ults"]
             totals["series"].add(sid)
+            if found["economy"] or found["ults"]:
+                log.info("Series %s: %d economy samples, %d ults", sid, found["economy"], found["ults"])
             if state.get("finished") and series_ids is None:
                 summary = client.series_state(queries.SERIES_SUMMARY, sid).get("seriesState")
                 if summary:

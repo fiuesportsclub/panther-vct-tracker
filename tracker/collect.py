@@ -120,4 +120,6 @@ def collect(client: GridClient, conn: sqlite3.Connection, days: int = 14, since:
         conn.execute("UPDATE series SET finished = 1, summary_at = ? WHERE id = ?", (iso(now), sid))
         conn.commit()
         stored += 1
-    return {"listed_window_start": iso(start), "checked": len(todo), "stored": stored}
+    tournaments = [r[0] for r in conn.execute(
+        "SELECT tournament || ' (' || COUNT(*) || ')' FROM series GROUP BY tournament ORDER BY MIN(start_time)")]
+    return {"listed_window_start": iso(start), "checked": len(todo), "stored": stored, "tournaments": tournaments}
