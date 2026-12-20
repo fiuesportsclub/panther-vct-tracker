@@ -1,4 +1,4 @@
-# Panther VCT Tracker
+# Panther Esports Stats
 
 A non-commercial stats tool for **Panther Esports**, the student esports club at Florida International University (FIU). It turns official VALORANT Champions Tour (VCT) match data into scouting and study material for club players.
 

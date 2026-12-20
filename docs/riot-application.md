@@ -39,7 +39,7 @@ Riot's docs don't say whether custom games show up in every member's match list.
 
 **Product name:** Panther Esports Stats
 
-**Product URL:** the address of the site once your domain is set up (see step 2 below)
+**Product URL:** https://stats.mossmaiolo.com/
 
 **Game:** VALORANT
 
@@ -76,9 +76,12 @@ GitHub Pages only serves static files, but RSO needs a server to keep the client
 
 Riot checks a file named `riot.txt` at the **root** of your site, for example `https://example.com/riot.txt` ([how to verify](https://developer.riotgames.com/how-to-verify-site.html)). The file holds a text string that Riot gives you after you apply.
 
-This repo's site is served at `https://trickypenny8285.github.io/panther-vct-tracker/`, so a file in `site/` ends up under `/panther-vct-tracker/` and not at the root. There are two ways to fix that:
+The site is served at `https://stats.mossmaiolo.com/` (a subdomain of the operator's personal domain, set as this repo's GitHub Pages custom domain), so the root of the site is the root of that address. Riot's string goes in `site/riot.txt`, which is published at `https://stats.mossmaiolo.com/riot.txt`.
 
-- **Free:** create a public repo named exactly `trickypenny8285.github.io` and put `riot.txt` in it. GitHub serves that repo at the root, `https://trickypenny8285.github.io/riot.txt`. Riot's page doesn't say whether it accepts github.io addresses, so this might be refused.
-- **About $10–15 a year:** buy a domain and point this repo's Pages site at it (*Settings → Pages → Custom domain*). The site is then at the domain's root, so `riot.txt` can go in `site/`. Riot is sure to accept this.
+Setup, done once:
+
+1. **Cloudflare DNS** for `mossmaiolo.com`: add a `CNAME` record, name `stats`, target `trickypenny8285.github.io`, proxy status **DNS only** (grey cloud), so GitHub can issue the HTTPS certificate.
+2. **GitHub:** repo *Settings → Pages → Custom domain*: `stats.mossmaiolo.com`, then tick *Enforce HTTPS* once the certificate is ready. With the Actions deploy, this setting replaces a `CNAME` file.
+3. **Recommended:** verify `mossmaiolo.com` under your account's *Settings → Pages* so no other GitHub account can claim its subdomains ([GitHub docs](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages)).
 
 After Riot verifies the site, its guide says to take the file down.

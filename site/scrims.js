@@ -153,7 +153,7 @@ function renderComps() {
 function renderBuys() {
   $("buy-note").textContent = "Buy type comes from each team's total loadout value at the start of the round: " +
     BUY_FLOORS.map(([name, floor], i) => (i + 1 < BUY_FLOORS.length ? `${name} ${fmtInt(floor)}–${fmtInt(BUY_FLOORS[i + 1][1] - 1)}` : `${name} ${fmtInt(floor)}+`)).join(", ") +
-    " credits, the same cutoffs as the VCT page. Pistol rounds (1 and 13) are shown on their own.";
+    " credits, the same cutoffs as the Pro stats page. Pistol rounds (1 and 13) are shown on their own.";
   const cell = {}, own = {}, pistol = { Attack: { n: 0, won: 0 }, Defense: { n: 0, won: 0 } };
   for (const { r } of rows()) {
     if (PISTOLS.has(r.n)) { const p = pistol[sideName(r.side)]; p.n++; p.won += r.won ? 1 : 0; continue; }
