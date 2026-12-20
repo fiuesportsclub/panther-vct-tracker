@@ -25,9 +25,9 @@ The loadout used is the highest team value seen while all ten players were still
 ### Ultimate usage
 For each agent: how many ults, the round win rate after an ult, whether the ult came while the team was ahead, even or behind on players, the team's buy at the time, and the round clock.
 
-## Club scrims page
+## Team scrims page
 
-`site/scrims.html` is a second page for Panther Esports' own scrims (custom games). It will use Riot's official VALORANT API with Riot Sign On, so players opt in themselves. Until Riot approves a production key, it shows made-up sample data. The application answers, the domain verification steps and the plan for after approval are in [docs/riot-application.md](docs/riot-application.md). The Terms of Service and Privacy Policy that Riot requires are `site/terms.html` and `site/privacy.html`.
+`site/scrims.html` is a second page for team scrims (custom games). Any team can use it, and Panther Esports is the first. It will use Riot's official VALORANT API with Riot Sign On, so players opt in themselves. Until Riot approves a production key, it shows made-up sample data. The application answers, the domain verification steps and the plan for after approval are in [docs/riot-application.md](docs/riot-application.md). The Terms of Service and Privacy Policy that Riot requires are `site/terms.html` and `site/privacy.html`.
 
 ## What GRID Open Access does and doesn't give us
 
