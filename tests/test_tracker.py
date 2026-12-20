@@ -1,0 +1,125 @@
+import json
+import pathlib
+import tempfile
+import unittest
+
+from tracker import analyze, db, sample
+from tracker.collect import region_of, store_summary
+from tracker.grid import GridClient, GridError
+from tracker.live import SeriesTracker
+
+
+def snapshot(rnd, alive=(5, 5), loadout=(20000, 4000), ult=(3, 0), finished=False):
+    return {"games": [{
+        "id": "g1", "sequenceNumber": 1, "started": True, "finished": False, "map": {"name": "ascent"},
+        "clock": {"currentSeconds": 70, "ticksBackwards": True, "type": "gameClock"},
+        "teams": [{
+            "id": t, "name": t, "side": "attacker" if t == "A" else "defender",
+            "loadoutValue": loadout[i], "money": 1000,
+            "players": [{"id": f"{t}{k}", "name": f"{t}{k}", "character": {"name": "Sova"},
+                         "alive": k < alive[i], "ultimatePoints": ult[i]} for k in range(5)],
+        } for i, t in enumerate("AB")],
+        "segments": [{"type": "round", "sequenceNumber": rnd, "started": True, "finished": finished,
+                      "teams": [{"id": "A"}, {"id": "B"}]}],
+    }]}
+
+
+class TrackerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = db.connect(pathlib.Path(self.tmp.name) / "t.db")
+        self.conn.execute("INSERT INTO series (id, tournament, region) VALUES ('s1', 'VCT Americas', 'Americas')")
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_buy_thresholds(self):
+        self.assertEqual(analyze.buy_type(0), "Eco")
+        self.assertEqual(analyze.buy_type(4999), "Eco")
+        self.assertEqual(analyze.buy_type(5000), "Semi-eco")
+        self.assertEqual(analyze.buy_type(10000), "Semi-buy")
+        self.assertEqual(analyze.buy_type(19999), "Semi-buy")
+        self.assertEqual(analyze.buy_type(20000), "Full buy")
+        self.assertIsNone(analyze.buy_type(None))
+
+    def test_region(self):
+        self.assertEqual(region_of("VCT 2027: EMEA Kickoff"), "EMEA")
+        self.assertEqual(region_of("VALORANT Masters Toronto"), "International")
+        self.assertEqual(region_of("Champions Tour Pacific Stage 1"), "Pacific")
+
+    def test_economy_keeps_highest_loadout_before_first_death(self):
+        tr = SeriesTracker(self.conn, "s1")
+        tr.observe(snapshot(2, loadout=(8000, 2000)))
+        tr.observe(snapshot(2, loadout=(21000, 3500)))
+        tr.observe(snapshot(2, alive=(4, 5), loadout=(30000, 9000)))  # after a death: ignored
+        rows = {r["team_id"]: (r["loadout_value"], r["samples"]) for r in
+                self.conn.execute("SELECT * FROM round_economy WHERE round_no = 2")}
+        self.assertEqual(rows, {"A": (21000, 2), "B": (3500, 2)})
+
+    def test_ult_detected_when_points_drop(self):
+        tr = SeriesTracker(self.conn, "s1")
+        tr.observe(snapshot(5, ult=(7, 2)))
+        tr.observe(snapshot(5, alive=(5, 3), ult=(0, 3)))
+        uses = self.conn.execute("SELECT * FROM ult_uses").fetchall()
+        self.assertEqual(len(uses), 5)  # all five A players dropped from 7 to 0
+        u = uses[0]
+        self.assertEqual((u["round_no"], u["team_alive"], u["enemy_alive"], u["points_before"]), (5, 5, 3, 7))
+        self.assertEqual(u["round_uncertain"], 0)
+        tr.observe(snapshot(5, alive=(5, 3), ult=(0, 3)))  # no change: no new rows
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ult_uses").fetchone()[0], 5)
+
+    def test_store_summary_and_analyze(self):
+        game = {"id": "g1", "sequenceNumber": 1, "finished": True, "map": {"name": "ASCENT"},
+                "titleVersion": {"name": "11.10"},
+                "teams": [{"id": t, "name": t, "won": t == "A", "score": 13 if t == "A" else 7,
+                           "players": [{"id": f"{t}{k}", "character": {"name": a}} for k, a in
+                                       enumerate(["jett", "sova", "omen", "killjoy", "kayo"])]}
+                          for t in "AB"],
+                "segments": [{"type": "round", "sequenceNumber": 2, "teams": [
+                    {"id": "A", "side": "attacker", "won": True, "winType": "opponentEliminated"},
+                    {"id": "B", "side": "defender", "won": False}]}]}
+        store_summary(self.conn, "s1", {"games": [game]})
+        SeriesTracker(self.conn, "s1").observe(snapshot(2, loadout=(21000, 3000)))
+        out = pathlib.Path(self.tmp.name) / "data.json"
+        analyze.build(self.conn, out)
+        data = json.loads(out.read_text())
+        comp = data["comps"][0]
+        self.assertEqual(comp["map"], "Ascent")
+        self.assertEqual(comp["comp"], ["Jett", "Kayo", "Killjoy", "Omen", "Sova"])
+        self.assertEqual((comp["atk_rounds"], comp["atk_won"]), (1, 1))
+        buys = {(b["team"], b["buy"], b["opp_buy"]): b["won"] for b in data["buys"]}
+        self.assertEqual(buys, {("A", "Full buy", "Eco"): 1, ("B", "Eco", "Full buy"): 0})
+
+    def test_sample_pipeline(self):
+        sample.fill(self.conn, seed=1, n_series=3)
+        out = pathlib.Path(self.tmp.name) / "data.json"
+        counts = analyze.build(self.conn, out)
+        self.assertEqual(counts["series"] >= 3, True)
+        self.assertGreater(counts["rounds_with_economy"], 0)
+        self.assertGreater(counts["ults"], 0)
+
+    def test_client_retries_rate_limit_then_raises_on_other_errors(self):
+        calls = []
+
+        def transport(url, query, variables):
+            calls.append(url)
+            if len(calls) == 1:
+                return {"errors": [{"message": "rate limited (HTTP 429)"}]}
+            return {"data": {"ok": True}}
+
+        import tracker.grid as grid
+        real_sleep = grid.time.sleep
+        grid.time.sleep = lambda s: None
+        try:
+            c = GridClient(transport=transport)
+            self.assertEqual(c.central("q"), {"ok": True})
+            bad = GridClient(transport=lambda *a: {"errors": [{"message": "Cannot query field"}]})
+            with self.assertRaises(GridError):
+                bad.series_state("q", "1")
+        finally:
+            grid.time.sleep = real_sleep
+
+
+if __name__ == "__main__":
+    unittest.main()

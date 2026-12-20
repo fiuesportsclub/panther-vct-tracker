@@ -1,0 +1,119 @@
+name: Update tracker
+
+# Every 30 minutes: store newly finished series, watch any live VCT series (buy types and
+# ults can only be captured live), rebuild the dashboard and publish it to GitHub Pages.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Backfill finished series from this date (YYYY-MM-DD). Leave empty for the last 14 days."
+        required: false
+      sandbox_series:
+        description: "Poll only this series id for 20 minutes (for example the sandbox loop feed)."
+        required: false
+
+concurrency:
+  group: tracker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+
+env:
+  TRACKER_DB: data/tracker.db
+  GRID_API_KEY: ${{ secrets.GRID_API_KEY }}
+  DB_BACKUP_PASSPHRASE: ${{ secrets.DB_BACKUP_PASSPHRASE }}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The database lives in the Actions cache (never in the public repo or a public artifact).
+      - name: Restore database
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: data/tracker.db
+          key: tracker-db-${{ github.run_id }}
+          restore-keys: tracker-db-
+
+      - name: Restore encrypted backup if the cache is gone
+        if: steps.restore.outputs.cache-matched-key == '' && env.DB_BACKUP_PASSPHRASE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=tracker-db-backup&per_page=1" --jq '.artifacts[0].id // empty')
+          if [ -n "$id" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}/zip" > backup.zip
+            unzip -o backup.zip -d backup
+            mkdir -p data
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DB_BACKUP_PASSPHRASE -in backup/tracker.db.enc -out data/tracker.db
+            echo "Restored database from backup artifact $id"
+          else
+            echo "No backup found; starting a fresh database."
+          fi
+
+      - name: Collect finished series
+        if: env.GRID_API_KEY != ''
+        run: python -m tracker collect ${{ inputs.since && format('--since {0}', inputs.since) || '' }}
+
+      - name: Watch live series
+        if: env.GRID_API_KEY != ''
+        run: |
+          if [ -n "${{ inputs.sandbox_series }}" ]; then
+            python -m tracker live --minutes 20 --series "${{ inputs.sandbox_series }}"
+          else
+            python -m tracker live --minutes 320
+          fi
+
+      - name: Build dashboard data
+        run: |
+          if [ -n "$GRID_API_KEY" ]; then
+            python -m tracker analyze
+          else
+            echo "::warning::GRID_API_KEY secret is not set; publishing the sample-data preview."
+            python -m tracker sample
+          fi
+
+      - name: Save database
+        if: always() && env.GRID_API_KEY != '' && hashFiles('data/tracker.db') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/tracker.db
+          key: tracker-db-${{ github.run_id }}
+
+      - name: Encrypt backup
+        if: always() && env.DB_BACKUP_PASSPHRASE != '' && hashFiles('data/tracker.db') != ''
+        run: openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:DB_BACKUP_PASSPHRASE -in data/tracker.db -out tracker.db.enc
+
+      - name: Upload encrypted backup
+        if: always() && env.DB_BACKUP_PASSPHRASE != '' && hashFiles('tracker.db.enc') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracker-db-backup
+          path: tracker.db.enc
+          retention-days: 30
+          overwrite: true
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4

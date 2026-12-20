@@ -1,0 +1,105 @@
+# Panther VCT Tracker
+
+A non-commercial stats tool for **Panther Esports**, the student esports club at Florida International University (FIU). It turns official VALORANT Champions Tour (VCT) match data into scouting and study material for club players.
+
+**Data source:** GRID Open Access (Central Data API and Series State API)
+**Form:** a static web dashboard on GitHub Pages, rebuilt every 30 minutes by GitHub Actions
+
+## What it tracks
+
+### Agent comps by map
+Every five-agent comp played in VCT series, by map, with pick rate, map win rate, round win rate, and round win rate on attack and on defense. You can filter by region, event, patch and map. Past series can be backfilled.
+
+### Buy rounds and win rates
+Each round is classified by the team's total loadout value, then win rates are computed for every matchup (for example, eco vs. full buy) by map and by team.
+
+| Buy type | Team loadout value (credits) |
+|---|---|
+| Eco | 0 – 4,999 |
+| Semi-eco | 5,000 – 9,999 |
+| Semi-buy | 10,000 – 19,999 |
+| Full buy | 20,000+ |
+
+The loadout used is the highest team value seen while all ten players were still alive. Pistol rounds (1 and 13) are left out. The thresholds are in `tracker/analyze.py` (`BUY_TYPES`).
+
+### Ultimate usage
+For each agent: how many ults, the round win rate after an ult, whether the ult came while the team was ahead, even or behind on players, the team's buy at the time, and the round clock.
+
+## What GRID Open Access does and doesn't give us
+
+Open Access includes the **Central Data** and **Series State** APIs only. The Series Events API (the event-by-event feed) and the File Download API are not included. Limits are 6 Series State requests per minute for each series, 180 per minute overall, and 20 Central Data requests per minute. Live data is delayed 5 minutes.
+
+| Stat | Available? | How |
+|---|---|---|
+| Agent comps, maps, round results, sides | Yes, including past series | final series state |
+| Buy types | **Live only** | Money and loadout value exist only on the current-map snapshot, not per round, so the tracker polls live series about every 10 seconds and records each round's loadout. Past matches can't be backfilled. |
+| Ult usage | **Live only, inferred** | There are no ult-cast events. A player's `ultimatePoints` dropping between polls counts as an ult. Timing is to within about 10 seconds. Player advantage and clock come from the first poll after the ult. |
+
+The field list was checked against a public copy of GRID's Series State schema. Confirm it against the live API with your key (see "Test with the sandbox feed").
+
+## Setup
+
+1. **API key:** in the repo, go to *Settings → Secrets and variables → Actions* and add a secret named `GRID_API_KEY`. Never commit the key or paste it anywhere public.
+2. **Pages:** under *Settings → Pages*, set *Source* to **GitHub Actions**.
+3. **Optional backup:** add a secret `DB_BACKUP_PASSPHRASE` (any long random string). The database lives in the Actions cache, which is cleared after 7 days without use. With the passphrase set, each run also saves an encrypted copy as a 30-day artifact. Live-captured economy and ult data can't be fetched again, so this is worth setting.
+4. **Backfill:** under *Actions → Update tracker → Run workflow*, enter a start date such as `2026-01-01`. Agent comps and round results for past series are stored. Buy types and ults start building up from the next live match.
+
+Without `GRID_API_KEY`, the workflow publishes a preview built from made-up sample data, with a banner saying so.
+
+GitHub pauses scheduled workflows in public repos after 60 days with no commits. If that happens, re-enable the workflow from the Actions tab.
+
+## Run it locally
+
+Requires Python 3.10 or newer, with no other dependencies.
+
+```sh
+export GRID_API_KEY=...            # your key, in your own shell only
+python -m tracker collect --since 2026-01-01
+python -m tracker live             # polls until no VCT series is live
+python -m tracker analyze          # writes site/data.json
+python -m http.server -d site 8000 # open http://localhost:8000
+```
+
+To preview the dashboard without a key, run `python -m tracker sample`, which uses made-up data.
+
+### Test with the sandbox feed
+GRID's 24/7 sandbox loop feed plays a series on repeat. Copy its series id from the Open Access portal, then run:
+
+```sh
+python -m tracker --db data/sandbox.db live --minutes 20 --series <sandbox-series-id>
+python -m tracker --db data/sandbox.db analyze
+```
+
+You can also start it from *Actions → Update tracker → Run workflow* with the `sandbox_series` input. Note that this run writes to the main database.
+
+### Tests
+```sh
+python -m unittest discover -s tests -t .
+```
+
+## How it works
+
+1. **Collect** (`tracker/collect.py`): lists Valorant series from Central Data and stores maps, comps and rounds for each finished series.
+2. **Live** (`tracker/live.py`): finds live series and polls each one within the per-series limit, recording round economy and ult usage.
+3. **Store** (`tracker/db.py`): saves everything to SQLite.
+4. **Analyze** (`tracker/analyze.py`): writes aggregated rows only to `site/data.json`.
+5. **Share** (`site/`): a static dashboard that filters and sums those rows in the browser.
+
+## Audience and data use
+
+- Built for members and competitive rosters of Panther Esports at FIU, for learning, scouting practice and club content.
+- **Non-commercial:** no paid features, ads or resale of data.
+- **No betting:** no odds, wagering or gambling use of any kind.
+- Raw data is not redistributed. The database stays in the private Actions cache, and the site shows only aggregated stats.
+- Follows the GRID Open Access terms and Riot Games' policies for community projects, with attribution to GRID and Riot.
+
+## Roadmap
+
+- **Phase 1:** API access, ingestion and schema (done, pending live verification)
+- **Phase 2:** Agent comp and buy-round analysis across all maps (built)
+- **Phase 3:** Ult usage tracking and the club dashboard (built, fills in as live matches are captured)
+- **Phase 4:** Open-source tooling for other collegiate clubs
+
+---
+
+VALORANT and VCT are trademarks of Riot Games. Data provided through GRID Open Access. This project is not affiliated with or endorsed by Riot Games or GRID.

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panther VCT Tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="viz-root">
+    <header>
+      <div>
+        <h1>Panther VCT Tracker</h1>
+        <p class="sub">VALORANT Champions Tour stats for Panther Esports at FIU. <span id="updated"></span></p>
+      </div>
+    </header>
+
+    <div id="sample-banner" class="banner" hidden>
+      Sample data: these numbers are made up to preview the dashboard. Real VCT data appears once the collector runs with an API key.
+    </div>
+
+    <section class="kpis" id="kpis" aria-label="Data collected"></section>
+
+    <div class="filters" role="group" aria-label="Filters">
+      <label>Region <select id="f-region"></select></label>
+      <label>Event <select id="f-event"></select></label>
+      <label>Patch <select id="f-patch"></select></label>
+      <label>Map <select id="f-map"></select></label>
+    </div>
+
+    <section>
+      <h2>Agent comps by map</h2>
+      <p class="note">Every five-agent comp played, with map win rate and round win rate on each side. Pick rate is the share of teams on that map that ran the comp.
+        <label class="inline">Minimum picks <input id="min-picks" type="number" min="1" value="2"></label></p>
+      <div class="table-wrap"><table id="comps"></table></div>
+    </section>
+
+    <section>
+      <h2>Win rate by buy type</h2>
+      <p class="note" id="buy-note"></p>
+      <label class="inline">Team <select id="f-team"></select></label>
+      <div class="two-col">
+        <div>
+          <h3>Your buy vs. their buy</h3>
+          <div class="table-wrap"><table id="buy-matrix" class="heat"></table></div>
+          <div class="legend" id="heat-legend"></div>
+        </div>
+        <div>
+          <h3>Round win rate by own buy</h3>
+          <div id="buy-meters" class="meters"></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Ultimate usage</h2>
+      <p class="note">An ult is counted when a player's ultimate points drop between two polls, about 10 seconds apart, so timing is approximate. Player advantage is players alive on the ulting team minus the enemy, at the first poll after the ult. Only matches captured live are included.</p>
+      <div class="table-wrap"><table id="ult-agents"></table></div>
+      <div class="two-col">
+        <div>
+          <h3>Round win rate after an ult, by player advantage</h3>
+          <div id="ult-adv" class="meters"></div>
+        </div>
+        <div>
+          <h3>Ults by round clock (seconds left)</h3>
+          <div id="ult-clock" class="meters"></div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      VALORANT and VCT are trademarks of Riot Games. Data provided through GRID Open Access.
+      Not affiliated with or endorsed by Riot Games or GRID. Non-commercial, no betting use.
+    </footer>
+    <div id="tooltip" role="tooltip" hidden></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
