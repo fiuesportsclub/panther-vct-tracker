@@ -14,20 +14,15 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-import os
-import re
 import sqlite3
 import time
 
 from . import queries
-from .collect import iso, list_series, store_summary, upsert_series_list
+from .collect import excluded, iso, list_series, store_summary, upsert_series_list
 from .grid import GridClient
 
 log = logging.getLogger("tracker.live")
 
-# Series whose tournament matches this are never auto-watched (the sandbox loop feed, tests).
-# Override with the TRACKER_EXCLUDE environment variable.
-EXCLUDE = re.compile(os.environ.get("TRACKER_EXCLUDE", r"sandbox|test|loop|showmatch"), re.I)
 
 
 def _now() -> dt.datetime:
@@ -40,6 +35,29 @@ def current_round(game: dict) -> int | None:
     if live:
         return max(live)
     return None
+
+
+def place_ult(rnd: int | None, prev_round: int | None, all_alive: bool) -> tuple[int | None, bool, str | None]:
+    """Decide which round an ult belongs to when its points dropped between two polls.
+
+    rnd is the live round at this poll, prev_round the live round at the previous poll.
+    Returns (round_no, uncertain, reason); reason is None when both polls saw the same round.
+
+    Polls are about 10 seconds apart, so a round can end and the next begin between them.
+    If the new round still shows all ten players alive, it is still in (or just past) the buy
+    phase, where nobody ults, so the ult was cast at the end of the previous round.
+    """
+    if rnd is not None and rnd == prev_round:
+        return rnd, False, None
+    if rnd is None:
+        return prev_round, True, "no_live_round"
+    if prev_round is None:
+        return rnd, True, "no_previous_round"
+    if rnd - prev_round != 1:
+        return rnd, True, "rounds_skipped"
+    if all_alive:
+        return prev_round, False, "round_change_all_alive"
+    return rnd, True, "round_change_after_death"
 
 
 class SeriesTracker:
@@ -90,13 +108,13 @@ class SeriesTracker:
                     self.ult_points[key] = pts
                     if before is None or pts >= before or before == 0:
                         continue
-                    round_no = rnd if rnd is not None else prev_round
+                    round_no, uncertain, reason = place_ult(rnd, prev_round, all_alive)
                     self.conn.execute(
-                        """INSERT OR IGNORE INTO ult_uses (game_id, round_no, round_uncertain, team_id,
-                             player_id, player_name, agent, points_before, clock_seconds,
+                        """INSERT OR IGNORE INTO ult_uses (game_id, round_no, round_uncertain, prev_round,
+                             round_reason, team_id, player_id, player_name, agent, points_before, clock_seconds,
                              clock_ticks_backwards, clock_type, team_alive, enemy_alive, team_loadout, captured_at)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                        (g["id"], round_no, int(rnd is None or rnd != prev_round), t["id"], p["id"],
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (g["id"], round_no, int(uncertain), prev_round, reason, t["id"], p["id"],
                          p.get("name"), ((p.get("character") or {}).get("name") or "").title() or None,
                          before, clock.get("currentSeconds"), int(bool(clock.get("ticksBackwards"))), clock.get("type"),
                          alive.get(t["id"]), alive.get(enemy["id"]) if enemy else None,
@@ -124,7 +142,7 @@ def find_live_series(client: GridClient, conn: sqlite3.Connection, lookback_hour
         if n["id"] in done:
             continue
         tournament = (n.get("tournament") or {}).get("name") or ""
-        if EXCLUDE.search(tournament):
+        if excluded(tournament):
             log.info("Skipping %s (%s): excluded tournament", n["id"], tournament)
             continue
         if dt.datetime.fromisoformat(n["startTimeScheduled"].replace("Z", "+00:00")) > now:
