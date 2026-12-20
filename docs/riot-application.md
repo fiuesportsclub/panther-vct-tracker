@@ -76,7 +76,7 @@ GitHub Pages only serves static files, but RSO needs a server to keep the client
 
 Riot checks a file named `riot.txt` at the **root** of your site, for example `https://example.com/riot.txt` ([how to verify](https://developer.riotgames.com/how-to-verify-site.html)). The file holds a text string that Riot gives you after you apply.
 
-This repo's site is served at `https://trickypenny8285.github.io/panther-vct-tracker/`, so a file in `site/` ends up under `/panther-vct-tracker/` and not at the root. There are two ways to fix that:
+This repo's site is served at `https://trickypenny8285.github.io/panther-esports-stats/`, so a file in `site/` ends up under `/panther-esports-stats/` and not at the root. There are two ways to fix that:
 
 - **Free:** create a public repo named exactly `trickypenny8285.github.io` and put `riot.txt` in it. GitHub serves that repo at the root, `https://trickypenny8285.github.io/riot.txt`. Riot's page doesn't say whether it accepts github.io addresses, so this might be refused.
 - **About $10–15 a year:** buy a domain and point this repo's Pages site at it (*Settings → Pages → Custom domain*). The site is then at the domain's root, so `riot.txt` can go in `site/`. Riot is sure to accept this.
