@@ -10,6 +10,8 @@ import json
 import pathlib
 import sqlite3
 
+from .collect import excluded, region_of
+
 SITE_DATA = pathlib.Path(__file__).resolve().parent.parent / "site" / "data.json"
 
 # Team loadout value (sum of five players) at the start of the round, VLR.gg's convention.
@@ -51,15 +53,33 @@ def clock_bucket(seconds: int | None) -> str | None:
 
 
 def _map_context(conn: sqlite3.Connection) -> dict[str, dict]:
+    """Map id -> filter fields. Test/sandbox series are left out, so every table skips them.
+    The region is worked out again from the event name so older rows pick up regex fixes."""
     rows = conn.execute(
-        """SELECT m.game_id, m.map, m.patch, s.tournament, s.region
+        """SELECT m.game_id, m.series_id, m.finished, m.map, m.patch, s.tournament
            FROM maps m JOIN series s ON s.id = m.series_id"""
     ).fetchall()
     return {
         r["game_id"]: {"map": r["map"], "patch": r["patch"] or "?", "event": r["tournament"] or "?",
-                       "region": r["region"] or "Other"}
-        for r in rows
+                       "region": region_of(r["tournament"]), "series": r["series_id"], "finished": r["finished"]}
+        for r in rows if not excluded(r["tournament"])
     }
+
+
+def ult_round(u: sqlite3.Row) -> int | None:
+    """The round an ult_uses row counts toward, or None if it can't be placed for sure.
+
+    Rows written before round_reason existed that were uncertain because the round changed
+    between polls stored the new round. If all ten players were still alive at that poll, the
+    ult was cast at the end of the previous round (the same rule live.place_ult applies now).
+    """
+    if u["round_no"] is None:
+        return None
+    if not u["round_uncertain"]:
+        return u["round_no"]
+    if u["round_reason"] is None and u["team_alive"] == 5 and u["enemy_alive"] == 5:
+        return u["prev_round"] if u["prev_round"] is not None else u["round_no"] - 1
+    return None
 
 
 def comps(conn: sqlite3.Connection, ctx: dict) -> list[dict]:
@@ -130,7 +150,8 @@ def ults(conn: sqlite3.Connection, ctx: dict) -> list[dict]:
         c = ctx.get(u["game_id"])
         if not c:
             continue
-        outcome = won.get((u["game_id"], u["round_no"], u["team_id"]))
+        rnd = ult_round(u)
+        outcome = won.get((u["game_id"], rnd, u["team_id"])) if rnd is not None else None
         key = (c["map"], c["region"], c["event"], c["patch"], u["agent"] or "?",
                buy_type(u["team_loadout"]) or "Unknown",
                advantage_label(u["team_alive"], u["enemy_alive"]) or "Unknown",
@@ -154,9 +175,10 @@ def ult_rounds(conn: sqlite3.Connection, ctx: dict) -> list[dict]:
     won = {(r["game_id"], r["round_no"], r["team_id"]): r["won"]
            for r in conn.execute("SELECT game_id, round_no, team_id, won FROM rounds")}
     used: dict[tuple, set] = collections.defaultdict(set)  # (game, round, agent) -> teams that ulted
-    for u in conn.execute("""SELECT DISTINCT game_id, round_no, team_id, agent FROM ult_uses
-                             WHERE round_no IS NOT NULL AND round_uncertain = 0 AND agent IS NOT NULL"""):
-        used[(u["game_id"], u["round_no"], u["agent"])].add(u["team_id"])
+    for u in conn.execute("SELECT * FROM ult_uses WHERE agent IS NOT NULL"):
+        rnd = ult_round(u)
+        if rnd is not None:
+            used[(u["game_id"], rnd, u["agent"])].add(u["team_id"])
     agg: dict[tuple, collections.Counter] = collections.defaultdict(collections.Counter)
     for (gid, rnd, agent), teams in used.items():
         c = ctx.get(gid)
@@ -178,15 +200,20 @@ def ult_rounds(conn: sqlite3.Connection, ctx: dict) -> list[dict]:
 
 def build(conn: sqlite3.Connection, out: pathlib.Path = SITE_DATA) -> dict:
     ctx = _map_context(conn)
+    finished_series = {r["id"] for r in conn.execute("SELECT id, tournament FROM series WHERE finished = 1")
+                       if not excluded(r["tournament"])}
+    econ_rounds = {(r[0], r[1]) for r in conn.execute("SELECT game_id, round_no FROM round_economy")
+                   if r[0] in ctx}
+    ult_rows = [u for u in conn.execute("SELECT * FROM ult_uses") if u["game_id"] in ctx]
     data = {
         "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "buy_thresholds": [{"name": n, "min_loadout": f} for n, f in BUY_TYPES],
         "counts": {
-            "series": conn.execute("SELECT COUNT(*) FROM series WHERE finished = 1").fetchone()[0],
-            "maps": conn.execute("SELECT COUNT(*) FROM maps WHERE finished = 1").fetchone()[0],
-            "rounds_with_economy": conn.execute(
-                "SELECT COUNT(DISTINCT game_id || ':' || round_no) FROM round_economy").fetchone()[0],
-            "ults": conn.execute("SELECT COUNT(*) FROM ult_uses").fetchone()[0],
+            "series": len(finished_series),
+            "maps": sum(1 for c in ctx.values() if c["finished"]),
+            "rounds_with_economy": len(econ_rounds),
+            "ults": len(ult_rows),
+            "ults_unplaced": sum(1 for u in ult_rows if ult_round(u) is None),
         },
         "comps": comps(conn, ctx),
         "buys": buys(conn, ctx),

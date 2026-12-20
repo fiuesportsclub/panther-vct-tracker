@@ -6,7 +6,7 @@ import unittest
 from tracker import analyze, db, sample
 from tracker.collect import region_of, store_summary
 from tracker.grid import GridClient, GridError
-from tracker.live import SeriesTracker
+from tracker.live import SeriesTracker, place_ult
 
 
 def snapshot(rnd, alive=(5, 5), loadout=(20000, 4000), ult=(3, 0), finished=False):
@@ -47,6 +47,70 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(region_of("VCT 2027: EMEA Kickoff"), "EMEA")
         self.assertEqual(region_of("VALORANT Masters Toronto"), "International")
         self.assertEqual(region_of("Champions Tour Pacific Stage 1"), "Pacific")
+        for event, region in [
+            ("Challengers France - Stage 1 2026 (Playoffs: Playoffs)", "EMEA"),
+            ("Challengers Spain - Split 3 2026", "EMEA"),
+            ("Challengers MENA - Pulse 2026 (Swiss: Group A)", "EMEA"),
+            ("Challengers Türkiye - Kickoff 2026", "EMEA"),
+            ("Türkiye - Türkiye Qualifier Playoffs", "EMEA"),
+            ("Challengers DACH - Split 1 2026 (Regular Season: Regular Season)", "EMEA"),
+            ("Challengers North//East - Split 1 2026", "EMEA"),
+            ("Challengers BR - Split 1 2026", "Americas"),
+            ("Challengers NA - Split 1 2026 (Swiss: Swiss)", "Americas"),
+            ("Challengers JPN - Stage 1 2026", "Pacific"),
+            ("Challengers KR - Split 2 2026", "Pacific"),
+            ("Challengers SEA - Split 1 2026 (Regular Season: Regular Season)", "Pacific"),
+            ("All SEA - South East Asia Qualifier Playoffs", "Pacific"),
+            ("Challengers South Asia - Split 1 2026", "Pacific"),
+            ("VCT CN - Stage 1 2026", "China"),
+        ]:
+            self.assertEqual(region_of(event), region, event)
+
+    def test_place_ult(self):
+        self.assertEqual(place_ult(7, 7, False), (7, False, None))
+        self.assertEqual(place_ult(8, 7, True), (7, False, "round_change_all_alive"))
+        self.assertEqual(place_ult(8, 7, False), (8, True, "round_change_after_death"))
+        self.assertEqual(place_ult(9, 7, True), (9, True, "rounds_skipped"))
+        self.assertEqual(place_ult(None, 7, True), (7, True, "no_live_round"))
+        self.assertEqual(place_ult(8, None, True), (8, True, "no_previous_round"))
+
+    def test_ult_across_round_change_goes_to_previous_round(self):
+        tr = SeriesTracker(self.conn, "s1")
+        tr.observe(snapshot(5, alive=(2, 3), ult=(7, 2)))
+        tr.observe(snapshot(6, ult=(0, 2)))  # new round, all ten alive: cast at the end of round 5
+        u = self.conn.execute("SELECT * FROM ult_uses").fetchone()
+        self.assertEqual((u["round_no"], u["round_uncertain"], u["prev_round"], u["round_reason"]),
+                         (5, 0, 5, "round_change_all_alive"))
+        tr.observe(snapshot(6, ult=(7, 2)))
+        tr.observe(snapshot(7, alive=(4, 5), ult=(0, 2)))  # someone already died: stays uncertain
+        u = self.conn.execute("SELECT * FROM ult_uses WHERE prev_round = 6").fetchone()
+        self.assertEqual((u["round_no"], u["round_uncertain"], u["round_reason"]),
+                         (7, 1, "round_change_after_death"))
+
+    def test_legacy_uncertain_ults_reassigned_and_test_series_dropped(self):
+        self.conn.execute("INSERT INTO series (id, tournament) VALUES ('t1', 'GRID-TEST')")
+        self.conn.execute("INSERT INTO maps (game_id, series_id, map, finished) VALUES ('g1','s1','Ascent',1)")
+        self.conn.execute("INSERT INTO maps (game_id, series_id, map, finished) VALUES ('gt','t1','Icebox',1)")
+        for gid in ("g1", "gt"):
+            for rnd, a_won in ((3, 1), (4, 0)):
+                self.conn.execute("INSERT INTO rounds VALUES (?, ?, 'A', 'attacker', ?, NULL)", (gid, rnd, a_won))
+                self.conn.execute("INSERT INTO rounds VALUES (?, ?, 'B', 'defender', ?, NULL)", (gid, rnd, 1 - a_won))
+        # Old-style rows: uncertain, stored under the new round (4), no prev_round/round_reason.
+        for gid, player, alive in (("g1", "A1", (5, 5)), ("g1", "A2", (5, 4)), ("gt", "A1", (5, 5))):
+            self.conn.execute(
+                "INSERT INTO ult_uses (game_id, round_no, round_uncertain, team_id, player_id, agent,"
+                " points_before, team_alive, enemy_alive) VALUES (?, 4, 1, 'A', ?, 'Neon', 7, ?, ?)",
+                (gid, player, *alive))
+        out = pathlib.Path(self.tmp.name) / "data.json"
+        analyze.build(self.conn, out)
+        data = json.loads(out.read_text())
+        self.assertEqual({r["event"] for r in data["ults"]}, {"VCT Americas"})
+        self.assertEqual(data["counts"]["ults"], 2)
+        self.assertEqual(data["counts"]["ults_unplaced"], 1)
+        neon = [(r["mirror"], r["rounds"], r["won"]) for r in data["ult_rounds"]]
+        self.assertEqual(neon, [(False, 1, 1)])  # credited to round 3, which A won
+        decided = sum(r.get("decided", 0) for r in data["ults"])
+        self.assertEqual(decided, 1)  # the unplaced row no longer borrows round 4's result
 
     def test_economy_keeps_highest_loadout_before_first_death(self):
         tr = SeriesTracker(self.conn, "s1")

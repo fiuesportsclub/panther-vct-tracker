@@ -6,19 +6,32 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 import sqlite3
 
 from . import queries
 from .grid import VALORANT_TITLE_ID, GridClient
 
+# Checked in order; the first match wins. Challengers circuits are named by country or
+# sub-region (e.g. "Challengers DACH", "Challengers JPN"), so those map to their VCT region.
 REGIONS = [
-    (re.compile(r"americas|north america|\bna\b|brazil|latam", re.I), "Americas"),
-    (re.compile(r"emea|europe", re.I), "EMEA"),
-    (re.compile(r"pacific|japan|korea|apac", re.I), "Pacific"),
+    (re.compile(r"americas|north america|\bna\b|brazil|\bbr\b|latam|latin america", re.I), "Americas"),
+    (re.compile(r"emea|europe|\bdach\b|france|spain|\bmena\b|t[uü]rkiye|turkey|north//east|nordic"
+                r"|italy|italia|portugal|poland|polska|\bcis\b|east surge|arabia", re.I), "EMEA"),
+    (re.compile(r"pacific|japan|\bjpn\b|korea|\bkr\b|apac|\bsea\b|south east asia|southeast asia"
+                r"|south asia|oceania|\boce\b", re.I), "Pacific"),
     (re.compile(r"china|\bcn\b", re.I), "China"),
     (re.compile(r"masters|champions(?! tour)", re.I), "International"),
 ]
+
+# Series that are not real matches (GRID's test and sandbox feeds, showmatches). The live poller
+# never watches them and the dashboard leaves them out. Override with TRACKER_EXCLUDE.
+EXCLUDE = re.compile(os.environ.get("TRACKER_EXCLUDE", r"grid-test|\btest\b|sandbox|\bloop\b|showmatch"), re.I)
+
+
+def excluded(tournament: str | None) -> bool:
+    return bool(EXCLUDE.search(tournament or ""))
 
 
 def region_of(tournament: str) -> str:

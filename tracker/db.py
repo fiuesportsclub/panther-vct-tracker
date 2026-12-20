@@ -74,7 +74,9 @@ CREATE TABLE IF NOT EXISTS ult_uses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   game_id TEXT,
   round_no INTEGER,
-  round_uncertain INTEGER, -- 1 if the round changed between the two polls
+  round_uncertain INTEGER, -- 1 if the ult could not be placed in one round for sure
+  prev_round INTEGER,      -- live round at the previous poll
+  round_reason TEXT,       -- how round_no was chosen when the round changed (see live.place_ult)
   team_id TEXT,
   player_id TEXT,
   player_name TEXT,
@@ -98,4 +100,20 @@ def connect(path: str | os.PathLike | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+# Columns added after the first release: (table, column, type). Added in place to older databases.
+ADDED_COLUMNS = [
+    ("ult_uses", "prev_round", "INTEGER"),
+    ("ult_uses", "round_reason", "TEXT"),
+]
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, column, kind in ADDED_COLUMNS:
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    conn.commit()

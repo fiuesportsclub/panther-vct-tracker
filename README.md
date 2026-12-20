@@ -37,7 +37,7 @@ Open Access includes the **Central Data** and **Series State** APIs only. The Se
 |---|---|---|
 | Agent comps, maps, round results, sides | Yes, including past series | final series state |
 | Buy types | **Live only** | Money and loadout value exist only on the current-map snapshot, not per round, so the tracker polls live series about every 10 seconds and records each round's loadout. Past matches can't be backfilled. |
-| Ult usage | **Live only, inferred** | There are no ult-cast events. A player's `ultimatePoints` dropping between polls counts as an ult. Timing is to within about 10 seconds. Player advantage and clock come from the first poll after the ult. |
+| Ult usage | **Live only, inferred** | There are no ult-cast events. A player's `ultimatePoints` dropping between polls counts as an ult. Timing is to within about 10 seconds. Player advantage and clock come from the first poll after the ult. If a round ends and the next starts between two polls, the ult goes to the previous round when the new round still shows all ten players alive (nobody ults in the buy phase). Otherwise it is counted but left out of round win rates. |
 
 The field list was checked against a public copy of GRID's Series State schema. Confirm it against the live API with your key (see "Test with the sandbox feed").
 
