@@ -228,7 +228,8 @@ def run(client: GridClient, conn: sqlite3.Connection, budget_minutes: float = 32
     next_poll: dict[str, float] = {}
     ended: set[str] = set()  # finished; the final summary is fetched at the next poll slot, so it
                              # never waits on the rate limit while other series need polling
-    totals = {"polls": 0, "economy": 0, "ults": 0, "errors": 0, "series": set(), "handoff": False}
+    totals = {"polls": 0, "economy": 0, "ults": 0, "empty": 0, "errors": 0, "series": set(), "handoff": False}
+    status: dict[str, str] = {}  # last logged status of each series
     next_refresh = next_check = 0.0
     last_ok = started
     waiting_logged = False
@@ -239,12 +240,18 @@ def run(client: GridClient, conn: sqlite3.Connection, budget_minutes: float = 32
         if time.monotonic() - last_ok > MAX_OUTAGE_SECONDS:
             raise error
 
+    def log_status(sid: str, now: str) -> None:
+        if status.get(sid) != now:
+            status[sid] = now
+            log.info("Series %s: %s", sid, now)
+
     def observe(sid: str, state: dict) -> None:
         found = trackers[sid].observe(state)
         totals["polls"] += 1
         totals["economy"] += found["economy"]
         totals["ults"] += found["ults"]
         totals["series"].add(sid)
+        log_status(sid, "map in play" if trackers[sid].in_play else "no map in play")
         if found["economy"] or found["ults"]:
             log.info("Series %s: %d economy samples, %d ults", sid, found["economy"], found["ults"])
 
@@ -307,6 +314,8 @@ def run(client: GridClient, conn: sqlite3.Connection, budget_minutes: float = 32
                 state = client.series_state(queries.SERIES_LIVE, sid, attempts=1).get("seriesState")
                 last_ok = time.monotonic()
                 if not state:
+                    totals["empty"] += 1
+                    log_status(sid, "GRID has no data right now")
                     continue
                 observe(sid, state)
                 if pinned:
