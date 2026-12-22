@@ -48,6 +48,12 @@ runs:
         path: data/tracker.db
         key: tracker-db-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.name }}
 
+    # Browsers keep files for 10 minutes. Without this, a visitor can get a new page with old scripts.
+    - name: Stamp script and style links with this version
+      if: steps.wait.outputs.go == 'true'
+      shell: bash
+      run: sed -i -E "s/(src|href)=\"([a-z]+\.(js|css))\"/\1=\"\2?v=${GITHUB_SHA::8}\"/" site/*.html
+
     - uses: actions/configure-pages@v5
       if: steps.wait.outputs.go == 'true' && inputs.deploy == 'true'
     - uses: actions/upload-pages-artifact@v3
