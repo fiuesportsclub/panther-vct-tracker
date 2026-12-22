@@ -23,7 +23,7 @@ Each round is classified by the team's total loadout value, then win rates are c
 The loadout used is the highest team value seen while all ten players were still alive. Pistol rounds (1 and 13) are left out. The thresholds are in `tracker/analyze.py` (`BUY_TYPES`).
 
 ### Ultimate usage
-For each agent: how many ults, the round win rate after an ult, whether the ult came while the team was ahead, even or behind on players, the team's buy at the time, and the round clock.
+For every agent: the round win rate when a team uses that ult, with mirrors (both teams use the same agent's ult) included, left out and on their own, plus how often the team that ulted first wins a mirror. Also: how many ults, whether the ult came while the team was ahead, even or behind on players, the team's buy at the time, and the round clock.
 
 ## Team scrims page
 

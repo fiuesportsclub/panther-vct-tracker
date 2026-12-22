@@ -56,13 +56,10 @@
     <section>
       <h2>Ultimate usage</h2>
       <p class="note">An ult is counted when a player's ultimate points drop between two polls, about 10 seconds apart, so timing is approximate. Player advantage is players alive on the ulting team minus the enemy, at the first poll after the ult. If a round changed between the two polls, the ult goes to the previous round when nobody had died yet in the new one; otherwise it is left out of win rates. Only matches captured live are included.</p>
-      <div class="ult-pick">
-        <h3>Round win rate when a team ults, mirror rounds left out</h3>
-        <p class="note">Rounds where the team used this agent's ult. A round is dropped when both teams used this same agent's ult in it. A round still counts if the other team had the agent but didn't ult.</p>
-        <label class="inline">Agent <select id="f-ult-agent"></select></label>
-        <div id="ult-pick-result" class="kpis"></div>
-      </div>
-      <h3>All agents</h3>
+      <h3>Round win rate when a team ults, every agent</h3>
+      <p class="note">Each row counts the rounds where a team used that agent's ult, once per team. A mirror is a round where both teams used the same agent's ult. One of them always wins, so mirrors come out at exactly 50% and pull "All rounds" toward 50%. "Ulted first in mirror" is how often the team that used it first won, leaving out mirrors where both ults showed up in the same poll. Select a column heading to sort.</p>
+      <div class="table-wrap"><table id="ult-winrates"></table></div>
+      <h3>When each ult is used</h3>
       <div class="table-wrap"><table id="ult-agents"></table></div>
       <div class="two-col">
         <div>
