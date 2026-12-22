@@ -171,20 +171,27 @@ def ults(conn: sqlite3.Connection, ctx: dict) -> list[dict]:
 def ult_rounds(conn: sqlite3.Connection, ctx: dict) -> list[dict]:
     """Team-rounds in which the team used a given agent's ult, split by whether the other team
     also used that same agent's ult in the same round (a "mirror"). Rounds whose ult could not
-    be placed in one round for sure are left out."""
+    be placed in one round for sure are left out.
+
+    In a mirror one team wins and the other loses, so the win rate over both is always 50%.
+    first_rounds/first_won count only the team that ulted first, when the polls could tell."""
     won = {(r["game_id"], r["round_no"], r["team_id"]): r["won"]
            for r in conn.execute("SELECT game_id, round_no, team_id, won FROM rounds")}
-    used: dict[tuple, set] = collections.defaultdict(set)  # (game, round, agent) -> teams that ulted
+    # (game, round, agent) -> {team: when it was first seen using the ult}
+    used: dict[tuple, dict[str, str]] = collections.defaultdict(dict)
     for u in conn.execute("SELECT * FROM ult_uses WHERE agent IS NOT NULL"):
         rnd = ult_round(u)
         if rnd is not None:
-            used[(u["game_id"], rnd, u["agent"])].add(u["team_id"])
+            teams = used[(u["game_id"], rnd, u["agent"])]
+            seen = u["captured_at"] or ""
+            teams[u["team_id"]] = min(teams.get(u["team_id"], seen), seen)
     agg: dict[tuple, collections.Counter] = collections.defaultdict(collections.Counter)
     for (gid, rnd, agent), teams in used.items():
         c = ctx.get(gid)
         if not c:
             continue
         mirror = len(teams) > 1
+        first = min(teams, key=teams.get) if mirror and len(set(teams.values())) > 1 else None
         for team in teams:
             outcome = won.get((gid, rnd, team))
             if outcome is None:
@@ -192,6 +199,9 @@ def ult_rounds(conn: sqlite3.Connection, ctx: dict) -> list[dict]:
             key = (c["map"], c["region"], c["event"], c["patch"], agent, mirror)
             agg[key]["rounds"] += 1
             agg[key]["won"] += outcome
+            if team == first:
+                agg[key]["first_rounds"] += 1
+                agg[key]["first_won"] += outcome
     return [
         {"map": k[0], "region": k[1], "event": k[2], "patch": k[3], "agent": k[4], "mirror": k[5], **dict(v)}
         for k, v in sorted(agg.items())

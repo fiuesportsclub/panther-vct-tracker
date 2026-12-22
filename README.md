@@ -7,6 +7,8 @@ A non-commercial stats tool for **Panther Esports**, the student esports club at
 
 ## What it tracks
 
+The site currently shows only round win rate by ult. Agent comps and buy rounds are still collected and are in `site/data.json`, but their tables are off the page for now (removed in PR 10).
+
 ### Agent comps by map
 Every five-agent comp played in VCT series, by map, with pick rate, map win rate, round win rate, and round win rate on attack and on defense. You can filter by region, event, patch and map. Past series can be backfilled.
 
@@ -23,7 +25,7 @@ Each round is classified by the team's total loadout value, then win rates are c
 The loadout used is the highest team value seen while all ten players were still alive. Pistol rounds (1 and 13) are left out. The thresholds are in `tracker/analyze.py` (`BUY_TYPES`).
 
 ### Ultimate usage
-For each agent: how many ults, the round win rate after an ult, whether the ult came while the team was ahead, even or behind on players, the team's buy at the time, and the round clock.
+For every agent: the round win rate when a team uses that ult, with mirrors (both teams use the same agent's ult) included, left out and on their own, plus how often the team that ulted first wins a mirror. Also: how many ults, whether the ult came while the team was ahead, even or behind on players, the team's buy at the time, and the round clock.
 
 ## Team scrims page
 
