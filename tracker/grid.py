@@ -67,8 +67,9 @@ class GridClient:
                 return {"errors": [{"message": "rate limited (HTTP 429)"}]}
             raise GridError(f"HTTP {e.code}: {e.read()[:300].decode(errors='replace')}") from e
 
-    def _call(self, url: str, query: str, variables: dict, windows: list[_Window]) -> dict:
-        for attempt in range(5):
+    def _call(self, url: str, query: str, variables: dict, windows: list[_Window],
+              attempts: int = 5) -> dict:
+        for attempt in range(attempts):
             for w in windows:
                 w.wait()
             try:
@@ -79,15 +80,16 @@ class GridClient:
             if not errors:
                 return res.get("data") or {}
             text = json.dumps(errors)
-            if "rate" in text.lower() or "network error" in text:
+            if attempt + 1 < attempts and ("rate" in text.lower() or "network error" in text):
                 time.sleep(10 * (attempt + 1))
                 continue
             raise GridError(text[:500])
-        raise GridError("GRID kept refusing the request (rate limit or network); try again later.")
+        raise GridError("no attempts made")
 
     def central(self, query: str, variables: dict | None = None) -> dict:
         return self._call(CENTRAL_URL, query, variables or {}, [self._central])
 
-    def series_state(self, query: str, series_id: str) -> dict:
+    def series_state(self, query: str, series_id: str, attempts: int = 5) -> dict:
+        """attempts=1 suits the live poller: its next poll is the retry, and waiting would stall every series."""
         per = self._per_series.setdefault(series_id, _Window(STATE_PER_SERIES_PER_MIN))
-        return self._call(SERIES_STATE_URL, query, {"id": series_id}, [self._state, per])
+        return self._call(SERIES_STATE_URL, query, {"id": series_id}, [self._state, per], attempts)

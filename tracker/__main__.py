@@ -2,6 +2,7 @@
 
   collect   list recent VCT series and store finished ones (comps, maps, round results)
   live      poll live series for buy types and ult usage until none are live
+  checkpoint  copy the database to another file, safe while "live" is running
   analyze   rebuild site/data.json from the database
   sample    fill a separate database with made-up data to preview the dashboard
 """
@@ -27,8 +28,15 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--since", help="ISO date to backfill from, e.g. 2026-01-01")
 
     lv = sub.add_parser("live")
-    lv.add_argument("--minutes", type=float, default=330, help="time budget (default 330)")
+    lv.add_argument("--minutes", type=float, default=325, help="time budget (default 325)")
+    lv.add_argument("--soft-minutes", type=float,
+                    help="after this long, stop as soon as no map is being played (default: same as --minutes)")
+    lv.add_argument("--wait", type=float, default=180,
+                    help="wait for series scheduled in the next N minutes (default 180)")
     lv.add_argument("--series", nargs="*", help="poll these series ids only (e.g. the sandbox loop feed)")
+
+    cp = sub.add_parser("checkpoint")
+    cp.add_argument("out", help="file to write the copy to")
 
     sub.add_parser("analyze")
 
@@ -52,6 +60,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(analyze.build(conn)))
         return 0
 
+    if args.cmd == "checkpoint":
+        db.checkpoint(conn, args.out)
+        return 0
+
     from .grid import GridClient
     client = GridClient()
     if args.cmd == "collect":
@@ -59,7 +71,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(collect(client, conn, days=args.days, since=args.since)))
     elif args.cmd == "live":
         from . import live
-        print(json.dumps(live.run(client, conn, budget_minutes=args.minutes, series_ids=args.series)))
+        print(json.dumps(live.run(client, conn, budget_minutes=args.minutes, soft_minutes=args.soft_minutes,
+                                  series_ids=args.series, wait_minutes=args.wait)))
     return 0
 
 

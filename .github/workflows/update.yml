@@ -1,12 +1,15 @@
 name: Update tracker
 
-# Every 30 minutes:
-#   publish: store newly finished series, rebuild the dashboard, publish it to GitHub Pages
-#   live:    watch any live VCT series (buy types and ults can only be captured live),
-#            then publish again with what it captured
+# One job, on a schedule (GitHub starts it roughly hourly, whatever the cron line asks for):
+#   1. store newly finished series, rebuild the dashboard and publish it
+#   2. at the same time, watch live VCT series in the background (buy types and ults can only be
+#      captured live). If one is scheduled in the next 3 hours, stay and wait for it.
+#   3. publish again every hour while watching
+#   4. if a series is still live or due when the time runs out, start the next run (the handoff)
+# With nothing live or due, a run takes about a minute and does not start another one.
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:
       since:
@@ -15,156 +18,237 @@ on:
       sandbox_series:
         description: "Poll only this series id for 20 minutes (for example the sandbox loop feed)."
         required: false
+      test_handoff:
+        description: "Start one follow-up run at the end, to check that the handoff works."
+        type: boolean
+        default: false
 
+# One run at a time: two would each save their own copy of the database. A run started during
+# another one waits for it, and GitHub keeps only the newest one waiting. So handoffs can't pile
+# up, and it doesn't matter if a scheduled run takes a handoff's place (they do the same thing).
 concurrency:
-  group: tracker
+  group: tracker-${{ github.ref_name }}
   cancel-in-progress: false
 
 permissions:
-  contents: read
-  actions: read
+  contents: write   # monthly stats snapshot
+  actions: write    # start the next run, delete old backups
   pages: write
   id-token: write
 
 env:
-  TRACKER_DB: data/tracker.db
   GRID_API_KEY: ${{ secrets.GRID_API_KEY }}
   DB_BACKUP_PASSPHRASE: ${{ secrets.DB_BACKUP_PASSPHRASE }}
+  GH_TOKEN: ${{ github.token }}
+  # Runs on other branches (for testing) don't publish the site or commit snapshots.
+  ON_MAIN: ${{ github.ref_name == github.event.repository.default_branch }}
 
 jobs:
-  publish:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+  track:
+    runs-on: ubuntu-latest   # standard runner: free for public repos
+    timeout-minutes: 355     # GitHub's limit is 360
     environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      name: ${{ github.ref_name == github.event.repository.default_branch && 'github-pages' || 'test' }}
+      url: ${{ steps.publish.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      # The database lives in the Actions cache (never in the public repo or a public artifact).
       - name: Restore database
         id: restore
         uses: actions/cache/restore@v4
         with:
           path: data/tracker.db
-          key: tracker-db-${{ github.run_id }}-publish
+          key: tracker-db-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: tracker-db-
 
       - name: Restore encrypted backup if the cache is gone
         if: steps.restore.outputs.cache-matched-key == '' && env.DB_BACKUP_PASSPHRASE != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=tracker-db-backup&per_page=1" --jq '.artifacts[0].id // empty')
           if [ -n "$id" ]; then
             gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}/zip" > backup.zip
-            unzip -o backup.zip -d backup
+            unzip -o backup.zip -d restored
             mkdir -p data
-            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DB_BACKUP_PASSPHRASE -in backup/tracker.db.enc -out data/tracker.db
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DB_BACKUP_PASSPHRASE -in restored/tracker.db.enc -out data/tracker.db
             echo "Restored database from backup artifact $id"
           else
             echo "No backup found; starting a fresh database."
           fi
 
+      # Everything below works on work/tracker.db; data/tracker.db only holds consistent copies of it.
       - name: Collect finished series
+        id: collect
         if: env.GRID_API_KEY != ''
-        run: python -m tracker collect ${{ inputs.since && format('--since {0}', inputs.since) || '' }}
-
-      - name: Build dashboard data
+        continue-on-error: true   # never let this stop the live capture; reported at the end
+        env:
+          SINCE: ${{ inputs.since }}
         run: |
-          if [ -n "$GRID_API_KEY" ]; then
-            python -m tracker analyze
-          else
-            echo "::warning::GRID_API_KEY secret is not set; publishing the sample-data preview."
-            python -m tracker sample
-          fi
+          mkdir -p work
+          if [ -f data/tracker.db ]; then cp data/tracker.db work/tracker.db; fi
+          python -m tracker --db work/tracker.db collect ${SINCE:+--since "$SINCE"}
 
-      - name: Save database
-        if: always() && env.GRID_API_KEY != '' && hashFiles('data/tracker.db') != ''
-        uses: actions/cache/save@v4
-        with:
-          path: data/tracker.db
-          key: tracker-db-${{ github.run_id }}-publish
-
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-          name: pages-publish
-      - name: Deploy to GitHub Pages
-        id: deploy
-        uses: actions/deploy-pages@v4
-        with:
-          artifact_name: pages-publish
-
-  live:
-    needs: publish
-    if: always() && needs.publish.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 340
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Restore database
-        uses: actions/cache/restore@v4
-        with:
-          path: data/tracker.db
-          key: tracker-db-${{ github.run_id }}-publish
-          restore-keys: tracker-db-
-
-      - name: Watch live series
-        id: watch
+      - name: Start watching live series
+        id: start
         if: env.GRID_API_KEY != ''
+        env:
+          SINCE: ${{ inputs.since }}
+          SANDBOX_SERIES: ${{ inputs.sandbox_series }}
         run: |
-          if [ -n "${{ inputs.sandbox_series }}" ]; then
-            python -m tracker live --minutes 20 --series "${{ inputs.sandbox_series }}" | tee live.json
-          else
-            python -m tracker live --minutes 300 | tee live.json
-          fi
-          if grep -q '"polls": 0' live.json; then echo "polled=false" >> "$GITHUB_OUTPUT"; else echo "polled=true" >> "$GITHUB_OUTPUT"; fi
+          args=(--minutes 325 --soft-minutes 270)
+          if [ -n "$SINCE" ]; then args=(--minutes 270 --soft-minutes 240); fi   # the backfill used some time
+          if [ -n "$SANDBOX_SERIES" ]; then args=(--minutes 20 --series "$SANDBOX_SERIES"); fi
+          date +%s > work/started
+          nohup bash -c 'python -m tracker --db work/tracker.db live "$@" > work/live.json 2> work/live.log; echo $? > work/live.exit' \
+            poller "${args[@]}" > /dev/null 2>&1 &
 
-      - name: Save database
-        if: always() && steps.watch.outputs.polled == 'true' && hashFiles('data/tracker.db') != ''
-        uses: actions/cache/save@v4
+      - name: Publish
+        id: publish
+        continue-on-error: true
+        uses: ./.github/actions/publish
         with:
-          path: data/tracker.db
-          key: tracker-db-${{ github.run_id }}-live
+          name: start
+          deploy: ${{ env.ON_MAIN }}
 
-      - name: Encrypt backup
-        if: always() && env.DB_BACKUP_PASSPHRASE != '' && hashFiles('data/tracker.db') != ''
-        run: openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:DB_BACKUP_PASSPHRASE -in data/tracker.db -out tracker.db.enc
+      # The site's own aggregated stats, never the raw database. It is a backup, and the commit also
+      # keeps GitHub from pausing the schedule after 60 days without repository activity.
+      - name: Commit monthly stats snapshot
+        if: env.GRID_API_KEY != '' && env.ON_MAIN == 'true' && steps.publish.outcome == 'success'
+        continue-on-error: true
+        run: |
+          month=$(date -u +%Y-%m)
+          saved=$(jq -r '.generated_at[:7]' backup/stats.json 2>/dev/null || true)
+          if [ "$saved" = "$month" ]; then echo "Already saved for $month."; exit 0; fi
+          mkdir -p backup
+          cp site/data.json backup/stats.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backup/stats.json
+          git commit -m "Monthly stats snapshot ($month)"
+          git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::Could not save the monthly snapshot; the next run will try again."
 
+      # At most one a day, and only the newest three are kept, to stay well inside the free storage.
+      - name: Encrypted database backup
+        id: backup
+        if: env.GRID_API_KEY != '' && env.DB_BACKUP_PASSPHRASE != '' && env.ON_MAIN == 'true' && steps.publish.outcome == 'success'
+        continue-on-error: true
+        run: |
+          list="repos/${GITHUB_REPOSITORY}/actions/artifacts?name=tracker-db-backup&per_page=100"
+          newest=$(gh api "$list" --jq '[.artifacts[] | select(.expired | not) | .created_at] | max // empty')
+          if [ -n "$newest" ] && [ $(( $(date +%s) - $(date -d "$newest" +%s) )) -lt 86400 ]; then
+            echo "Last backup is less than a day old ($newest)."; exit 0
+          fi
+          openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:DB_BACKUP_PASSPHRASE -in data/tracker.db -out tracker.db.enc
+          echo "made=true" >> "$GITHUB_OUTPUT"
+          gh api "$list" --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | reverse | .[2:][].id' |
+            while read -r id; do gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}"; done
       - name: Upload encrypted backup
-        if: always() && env.DB_BACKUP_PASSPHRASE != '' && hashFiles('tracker.db.enc') != ''
+        if: steps.backup.outputs.made == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: tracker-db-backup
           path: tracker.db.enc
-          retention-days: 30
+          retention-days: 90
           overwrite: true
 
-      - name: Build dashboard data
-        if: steps.watch.outputs.polled == 'true'
-        run: python -m tracker analyze
-      - uses: actions/configure-pages@v5
-        if: steps.watch.outputs.polled == 'true'
-      - uses: actions/upload-pages-artifact@v3
-        if: steps.watch.outputs.polled == 'true'
+      # While the poller runs: save and publish every hour. Each is skipped once it has ended.
+      - name: Publish after 1 hour
+        if: steps.start.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/publish
         with:
-          path: site
-          name: pages-live
-      - name: Deploy to GitHub Pages
-        id: deploy
-        if: steps.watch.outputs.polled == 'true'
-        uses: actions/deploy-pages@v4
+          name: hour-1
+          at-minute: "60"
+          deploy: ${{ env.ON_MAIN }}
+      - name: Publish after 2 hours
+        if: steps.start.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/publish
         with:
-          artifact_name: pages-live
+          name: hour-2
+          at-minute: "120"
+          deploy: ${{ env.ON_MAIN }}
+      - name: Publish after 3 hours
+        if: steps.start.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/publish
+        with:
+          name: hour-3
+          at-minute: "180"
+          deploy: ${{ env.ON_MAIN }}
+      - name: Publish after 4 hours
+        if: steps.start.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/publish
+        with:
+          name: hour-4
+          at-minute: "240"
+          deploy: ${{ env.ON_MAIN }}
+      - name: Publish after 5 hours
+        if: steps.start.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/publish
+        with:
+          name: hour-5
+          at-minute: "300"
+          deploy: ${{ env.ON_MAIN }}
+
+      - name: Wait for the live capture to end
+        id: live
+        if: steps.start.outcome == 'success'
+        run: |
+          .github/scripts/wait-for-poller.sh
+          cat work/live.json
+          if [ -s work/live.json ]; then
+            jq -r '"polls=\(.polls)", "handoff=\(.handoff)"' work/live.json >> "$GITHUB_OUTPUT"
+          fi
+
+      # From here until the next run starts polling, nothing is watching: keep these steps short.
+      - name: Copy database
+        id: copy
+        if: always() && steps.start.outcome == 'success' && steps.live.outputs.polls != '0'
+        run: python -m tracker --db work/tracker.db checkpoint data/tracker.db
+      - name: Save database
+        if: always() && steps.copy.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: data/tracker.db
+          key: tracker-db-${{ github.run_id }}-${{ github.run_attempt }}-end
+
+      # It waits for this run to end, then takes over. workflow_dispatch is one of the few events
+      # that GitHub lets a workflow's own token trigger.
+      - name: Hand off to the next run
+        id: handoff
+        if: steps.live.outputs.handoff == 'true' || inputs.test_handoff
+        run: |
+          for wait in 5 15 0; do
+            if gh workflow run update.yml --ref "$GITHUB_REF_NAME"; then echo "Next run started."; exit 0; fi
+            sleep "$wait"
+          done
+          echo "::warning::Could not start the next run; the hourly schedule will pick it up."
+
+      # After a handoff the next run publishes instead, a minute later.
+      - name: Publish final results
+        id: final
+        if: steps.copy.outcome == 'success' && steps.handoff.outcome == 'skipped'
+        continue-on-error: true
+        uses: ./.github/actions/publish
+        with:
+          name: final
+          deploy: ${{ env.ON_MAIN }}
+
+      - name: Report problems
+        if: always()
+        run: |
+          failed=0
+          check() { if [ "$2" = "failure" ]; then echo "::error::$1 failed; see that step's log."; failed=1; fi; }
+          check "Collecting finished series" "${{ steps.collect.outcome }}"
+          check "Publishing" "${{ steps.publish.outcome }}"
+          check "Publishing final results" "${{ steps.final.outcome }}"
+          if [ -f work/live.exit ] && [ "$(cat work/live.exit)" != "0" ]; then
+            echo "::error::Live capture stopped with an error; see the end of its log."; failed=1
+          fi
+          exit "$failed"
