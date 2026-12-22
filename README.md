@@ -7,6 +7,8 @@ A non-commercial stats tool for **Panther Esports**, the student esports club at
 
 ## What it tracks
 
+The site currently shows only round win rate by ult. Agent comps and buy rounds are still collected and are in `site/data.json`, but their tables are off the page for now (removed in PR 10).
+
 ### Agent comps by map
 Every five-agent comp played in VCT series, by map, with pick rate, map win rate, round win rate, and round win rate on attack and on defense. You can filter by region, event, patch and map. Past series can be backfilled.
 

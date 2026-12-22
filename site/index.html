@@ -30,47 +30,10 @@
     </div>
 
     <section>
-      <h2>Agent comps by map</h2>
-      <p class="note">Every five-agent comp played, with map win rate and round win rate on each side. Pick rate is the share of teams on that map that ran the comp.
-        <label class="inline">Minimum picks <input id="min-picks" type="number" min="1" value="2"></label></p>
-      <div class="table-wrap"><table id="comps"></table></div>
-    </section>
-
-    <section>
-      <h2>Win rate by buy type</h2>
-      <p class="note" id="buy-note"></p>
-      <label class="inline">Team <select id="f-team"></select></label>
-      <div class="two-col">
-        <div>
-          <h3>Your buy vs. their buy</h3>
-          <div class="table-wrap"><table id="buy-matrix" class="heat"></table></div>
-          <div class="legend" id="heat-legend"></div>
-        </div>
-        <div>
-          <h3>Round win rate by own buy</h3>
-          <div id="buy-meters" class="meters"></div>
-        </div>
-      </div>
-    </section>
-
-    <section>
-      <h2>Ultimate usage</h2>
-      <p class="note">An ult is counted when a player's ultimate points drop between two polls, about 10 seconds apart, so timing is approximate. Player advantage is players alive on the ulting team minus the enemy, at the first poll after the ult. If a round changed between the two polls, the ult goes to the previous round when nobody had died yet in the new one; otherwise it is left out of win rates. Only matches captured live are included.</p>
-      <h3>Round win rate when a team ults, every agent</h3>
-      <p class="note">Each row counts the rounds where a team used that agent's ult, once per team. A mirror is a round where both teams used the same agent's ult. One of them always wins, so mirrors come out at exactly 50% and pull "All rounds" toward 50%. "Ulted first in mirror" is how often the team that used it first won, leaving out mirrors where both ults showed up in the same poll. Select a column heading to sort.</p>
+      <h2>Round win rate when a team ults, every agent</h2>
+      <p class="note">Each row counts the rounds where a team used that agent's ult, once per team. A mirror is a round where both teams used the same agent's ult. One of them always wins, so mirrors come out at exactly 50% and pull "All rounds" toward 50%. "Ulted first in mirror" is how often the team that used it first won, leaving out mirrors where both ults showed up in the same check. Select a column heading to sort.</p>
+      <p class="note">Only matches the tracker watched live are included. It checks every 10 seconds or so and counts an ult when a player's ultimate points drop. Ults that can't be placed in one round for sure are left out.</p>
       <div class="table-wrap"><table id="ult-winrates"></table></div>
-      <h3>When each ult is used</h3>
-      <div class="table-wrap"><table id="ult-agents"></table></div>
-      <div class="two-col">
-        <div>
-          <h3>Round win rate after an ult, by player advantage</h3>
-          <div id="ult-adv" class="meters"></div>
-        </div>
-        <div>
-          <h3>Ults by round clock (seconds left)</h3>
-          <div id="ult-clock" class="meters"></div>
-        </div>
-      </div>
     </section>
 
     <footer>
