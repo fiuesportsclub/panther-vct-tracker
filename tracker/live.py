@@ -13,16 +13,31 @@ The data is delayed 5 minutes by GRID; that does not matter for these stats.
 from __future__ import annotations
 
 import datetime as dt
+import http.client
+import json
 import logging
 import sqlite3
 import time
 
 from . import queries
 from .collect import excluded, iso, list_series, store_summary, upsert_series_list
-from .grid import GridClient
+from .grid import GridClient, GridError
 
 log = logging.getLogger("tracker.live")
 
+# Open Access allows 6 calls per series per minute. Spacing them evenly matters: sending them
+# back to back uses the whole minute's allowance in seconds and leaves the rest of it unwatched.
+POLL_SECONDS = 10.1
+# A series can start late or early: keep checking from this long before its scheduled start...
+EARLY = dt.timedelta(minutes=15)
+# ...and keep a run waiting for it until this long after.
+LATE = dt.timedelta(hours=3)
+# A series scheduled longer ago than this is no longer watched, even if GRID never marks it
+# finished. This is also what stops runs from handing off forever.
+LOOKBACK = dt.timedelta(hours=12)
+# Give up (and fail visibly) after this long without one successful answer from GRID.
+MAX_OUTAGE_SECONDS = 900
+TRANSIENT = (GridError, OSError, http.client.HTTPException, ValueError)
 
 
 def _now() -> dt.datetime:
@@ -61,19 +76,36 @@ def place_ult(rnd: int | None, prev_round: int | None, all_alive: bool) -> tuple
 
 
 class SeriesTracker:
-    """Keeps the previous snapshot of one series so changes between polls can be detected."""
+    """Keeps the previous snapshot of one series so changes between polls can be detected.
+
+    The snapshot is also stored in live_state, so when one run hands off to the next, the new
+    run compares its first poll with the old run's last one.
+    """
 
     def __init__(self, conn: sqlite3.Connection, series_id: str):
         self.conn, self.series_id = conn, series_id
         self.ult_points: dict[tuple[str, str], int] = {}  # (game_id, player_id) -> points
         self.last_round: dict[str, int | None] = {}
+        self.in_play = False  # a map was being played at the last poll
+        for r in conn.execute("SELECT game_id, last_round, ult_points FROM live_state WHERE series_id = ?",
+                              (series_id,)):
+            self.last_round[r["game_id"]] = r["last_round"]
+            for player, pts in json.loads(r["ult_points"]).items():
+                self.ult_points[(r["game_id"], player)] = pts
+
+    def forget(self) -> None:
+        """Drop the stored snapshot once the series is no longer watched."""
+        self.conn.execute("DELETE FROM live_state WHERE series_id = ?", (self.series_id,))
+        self.conn.commit()
 
     def observe(self, state: dict, captured_at: dt.datetime | None = None) -> dict:
         captured_at = captured_at or _now()
         found = {"economy": 0, "ults": 0}
+        self.in_play = False
         for g in state.get("games") or []:
             if not g.get("started") or g.get("finished") or not g.get("map"):
                 continue
+            self.in_play = True
             self._ensure_map(g)
             rnd = current_round(g)
             prev_round = self.last_round.get(g["id"])
@@ -122,6 +154,9 @@ class SeriesTracker:
                     )
                     found["ults"] += 1
             self.last_round[g["id"]] = rnd
+            points = {player: pts for (gid, player), pts in self.ult_points.items() if gid == g["id"]}
+            self.conn.execute("INSERT OR REPLACE INTO live_state VALUES (?,?,?,?,?)",
+                              (g["id"], self.series_id, rnd, json.dumps(points), iso(captured_at)))
         self.conn.commit()
         return found
 
@@ -132,84 +167,157 @@ class SeriesTracker:
         )
 
 
-def find_live_series(client: GridClient, conn: sqlite3.Connection, lookback_hours: int = 12) -> list[str]:
+def refresh_schedule(client: GridClient, conn: sqlite3.Connection, ahead: dt.timedelta) -> None:
     now = _now()
-    nodes = list_series(client, now - dt.timedelta(hours=lookback_hours), now + dt.timedelta(minutes=30))
-    upsert_series_list(conn, nodes)
-    done = {r[0] for r in conn.execute("SELECT id FROM series WHERE finished = 1")}
-    live = []
-    for n in nodes:
-        if n["id"] in done:
-            continue
-        tournament = (n.get("tournament") or {}).get("name") or ""
-        if excluded(tournament):
-            log.info("Skipping %s (%s): excluded tournament", n["id"], tournament)
-            continue
-        if dt.datetime.fromisoformat(n["startTimeScheduled"].replace("Z", "+00:00")) > now:
-            continue
-        state = client.series_state(queries.SERIES_LIVE, n["id"]).get("seriesState")
-        if state and state.get("started") and not state.get("finished"):
-            log.info("Live: series %s, %s, scheduled %s", n["id"], tournament, n["startTimeScheduled"])
-            live.append(n["id"])
+    upsert_series_list(conn, list_series(client, now - LOOKBACK, now + ahead))
+
+
+def scheduled(conn: sqlite3.Connection, start: dt.datetime, end: dt.datetime) -> list[str]:
+    """Unfinished real matches (no test feeds) scheduled between start and end."""
+    rows = conn.execute(
+        "SELECT id, tournament FROM series WHERE finished = 0 AND start_time > ? AND start_time <= ? "
+        "ORDER BY start_time", (iso(start), iso(end))).fetchall()
+    return [r["id"] for r in rows if not excluded(r["tournament"])]
+
+
+def store_finished(client: GridClient, conn: sqlite3.Connection, series_id: str) -> None:
+    summary = client.series_state(queries.SERIES_SUMMARY, series_id).get("seriesState")
+    if summary:
+        store_summary(conn, series_id, summary)
+        conn.execute("UPDATE series SET finished = 1, summary_at = ? WHERE id = ?", (iso(_now()), series_id))
+        conn.commit()
+
+
+def find_started(client: GridClient, conn: sqlite3.Connection, candidates: list[str],
+                 on_error) -> dict[str, dict]:
+    """First snapshot of each candidate being played now. Ones that already ended are stored on the way.
+    One series failing must not hide the others, so errors go to on_error(what, error)."""
+    live = {}
+    for sid in candidates:
+        try:
+            state = client.series_state(queries.SERIES_LIVE, sid, attempts=1).get("seriesState")
+            if not state or not state.get("started"):
+                continue
+            if state.get("finished"):
+                store_finished(client, conn, sid)
+            else:
+                log.info("Live: series %s", sid)
+                live[sid] = state
+        except TRANSIENT as e:
+            on_error(f"Series {sid}: start check", e)
     return live
 
 
-def upcoming_within(conn: sqlite3.Connection, minutes: int) -> bool:
-    now = _now()
-    row = conn.execute(
-        "SELECT 1 FROM series WHERE finished = 0 AND start_time > ? AND start_time <= ? LIMIT 1",
-        (iso(now), iso(now + dt.timedelta(minutes=minutes))),
-    ).fetchone()
-    return row is not None
+def run(client: GridClient, conn: sqlite3.Connection, budget_minutes: float = 325,
+        soft_minutes: float | None = None, series_ids: list[str] | None = None,
+        wait_minutes: float = 180, rediscover_every: float = 300, start_check_every: float = 30) -> dict:
+    """Poll live series, and wait for ones scheduled in the next wait_minutes.
 
-
-def run(client: GridClient, conn: sqlite3.Connection, budget_minutes: float = 330,
-        series_ids: list[str] | None = None, wait_for_upcoming: int = 45,
-        rediscover_every: float = 300) -> dict:
-    """Poll live series until none are live (or the time budget runs out).
+    Ends when nothing is live or due, or when the time budget runs out. In the second case
+    "handoff" is true: another run should start right away. After soft_minutes the run ends at
+    the first moment no map is being played, so the handoff falls between maps when it can.
 
     series_ids pins the poller to given ids (for example the sandbox loop feed) and skips discovery.
     """
-    deadline = time.monotonic() + budget_minutes * 60
-    trackers: dict[str, SeriesTracker] = {}
-    totals = {"polls": 0, "economy": 0, "ults": 0, "series": set()}
-    next_discovery = 0.0
-    while time.monotonic() < deadline:
-        if series_ids is None and time.monotonic() >= next_discovery:
-            for sid in find_live_series(client, conn):
-                trackers.setdefault(sid, SeriesTracker(conn, sid))
-            next_discovery = time.monotonic() + rediscover_every
-        elif series_ids is not None:
-            for sid in series_ids:
-                trackers.setdefault(sid, SeriesTracker(conn, sid))
+    started = time.monotonic()
+    deadline = started + budget_minutes * 60
+    soft_deadline = started + (budget_minutes if soft_minutes is None else soft_minutes) * 60
+    ahead = dt.timedelta(minutes=wait_minutes)
+    pinned = series_ids is not None
+    trackers: dict[str, SeriesTracker] = {sid: SeriesTracker(conn, sid) for sid in series_ids or []}
+    next_poll: dict[str, float] = {}
+    ended: set[str] = set()  # finished; the final summary is fetched at the next poll slot, so it
+                             # never waits on the rate limit while other series need polling
+    totals = {"polls": 0, "economy": 0, "ults": 0, "errors": 0, "series": set(), "handoff": False}
+    next_refresh = next_check = 0.0
+    last_ok = started
+    waiting_logged = False
 
-        if not trackers:
-            if series_ids is None and upcoming_within(conn, wait_for_upcoming):
-                log.info("No live series yet, one is scheduled soon; waiting.")
-                time.sleep(60)
-                continue
+    def failed(what: str, error: Exception) -> None:
+        totals["errors"] += 1
+        log.warning("%s failed: %s", what, error)
+        if time.monotonic() - last_ok > MAX_OUTAGE_SECONDS:
+            raise error
+
+    def observe(sid: str, state: dict) -> None:
+        found = trackers[sid].observe(state)
+        totals["polls"] += 1
+        totals["economy"] += found["economy"]
+        totals["ults"] += found["ults"]
+        totals["series"].add(sid)
+        if found["economy"] or found["ults"]:
+            log.info("Series %s: %d economy samples, %d ults", sid, found["economy"], found["ults"])
+
+    def due() -> list[str]:
+        now = _now()
+        return [s for s in scheduled(conn, now - LATE, now + ahead) if s not in trackers]
+
+    while True:
+        now = time.monotonic()
+        if now >= deadline or (now >= soft_deadline and not any(t.in_play for t in trackers.values())):
+            totals["handoff"] = not pinned and bool(trackers or due())
             break
 
+        if not pinned and now >= next_check:
+            next_check = now + start_check_every
+            utc = _now()
+            since = utc - LATE
+            if now >= next_refresh:
+                try:
+                    refresh_schedule(client, conn, ahead)
+                    last_ok = time.monotonic()
+                except TRANSIENT as e:
+                    failed("Listing series", e)
+                    if not trackers:
+                        time.sleep(start_check_every)
+                        continue
+                else:
+                    next_refresh = now + rediscover_every
+                    since = utc - LOOKBACK
+                    current = set(scheduled(conn, since, utc + ahead))
+                    for sid in [s for s in trackers if s not in current]:
+                        log.info("Series %s: no longer watched", sid)
+                        trackers.pop(sid).forget()
+            candidates = [s for s in scheduled(conn, since, utc + EARLY) if s not in trackers]
+            for sid, state in find_started(client, conn, candidates, failed).items():
+                trackers[sid] = SeriesTracker(conn, sid)
+                next_poll[sid] = time.monotonic() + POLL_SECONDS
+                observe(sid, state)
+
+        if not trackers:
+            if pinned or not due():
+                break
+            if not waiting_logged:
+                log.info("No live series yet, one is scheduled soon; waiting.")
+                waiting_logged = True
+            time.sleep(max(0.0, min(next_check, deadline) - time.monotonic()))
+            continue
+        waiting_logged = False
+
         for sid in list(trackers):
-            state = client.series_state(queries.SERIES_LIVE, sid).get("seriesState")  # rate-limited per series
-            totals["polls"] += 1
-            if not state:
+            if time.monotonic() < next_poll.get(sid, 0.0):
                 continue
-            found = trackers[sid].observe(state)
-            totals["economy"] += found["economy"]
-            totals["ults"] += found["ults"]
-            totals["series"].add(sid)
-            if found["economy"] or found["ults"]:
-                log.info("Series %s: %d economy samples, %d ults", sid, found["economy"], found["ults"])
-            if state.get("finished") and series_ids is None:
-                summary = client.series_state(queries.SERIES_SUMMARY, sid).get("seriesState")
-                if summary:
-                    store_summary(conn, sid, summary)
-                    conn.execute("UPDATE series SET finished = 1, summary_at = ? WHERE id = ?", (iso(_now()), sid))
-                    conn.commit()
-                del trackers[sid]
-            elif series_ids is not None:
-                # Sandbox / pinned mode: keep round results current from the live snapshot.
-                store_summary(conn, sid, state)
+            next_poll[sid] = time.monotonic() + POLL_SECONDS
+            try:
+                if sid in ended:
+                    store_finished(client, conn, sid)
+                    log.info("Series %s: finished", sid)
+                    trackers.pop(sid).forget()
+                    continue
+                state = client.series_state(queries.SERIES_LIVE, sid, attempts=1).get("seriesState")
+                last_ok = time.monotonic()
+                if not state:
+                    continue
+                observe(sid, state)
+                if pinned:
+                    # Sandbox / pinned mode: keep round results current from the live snapshot.
+                    store_summary(conn, sid, state)
+                elif state.get("finished"):
+                    ended.add(sid)
+            except TRANSIENT as e:
+                failed(f"Series {sid}: poll", e)
+
+        wake = [next_poll.get(s, 0.0) for s in trackers] + [deadline] + ([] if pinned else [next_check])
+        time.sleep(max(0.0, min(wake) - time.monotonic()))
     totals["series"] = sorted(totals["series"])
     return totals

@@ -3,7 +3,7 @@
 A non-commercial stats tool for **Panther Esports**, the student esports club at Florida International University (FIU). It turns official VALORANT Champions Tour (VCT) match data into scouting and study material for club players.
 
 **Data source:** GRID Open Access (Central Data API and Series State API)
-**Form:** a static web dashboard on GitHub Pages, rebuilt every 30 minutes by GitHub Actions
+**Form:** a static web dashboard on GitHub Pages, rebuilt about once an hour by GitHub Actions
 
 ## What it tracks
 
@@ -45,12 +45,22 @@ The field list was checked against a public copy of GRID's Series State schema. 
 
 1. **API key:** in the repo, go to *Settings → Secrets and variables → Actions* and add a secret named `GRID_API_KEY`. Never commit the key or paste it anywhere public.
 2. **Pages:** under *Settings → Pages*, set *Source* to **GitHub Actions**.
-3. **Optional backup:** add a secret `DB_BACKUP_PASSPHRASE` (any long random string). The database lives in the Actions cache, which is cleared after 7 days without use. With the passphrase set, each run also saves an encrypted copy as a 30-day artifact. Live-captured economy and ult data can't be fetched again, so this is worth setting.
+3. **Optional backup:** add a secret `DB_BACKUP_PASSPHRASE` (any long random string). The database lives in the Actions cache, which is cleared after 7 days without use. With the passphrase set, the workflow also saves an encrypted copy once a day and keeps the newest three (up to 90 days). Live-captured economy and ult data can't be fetched again, so this is worth setting.
 4. **Backfill:** under *Actions → Update tracker → Run workflow*, enter a start date such as `2026-01-01`. Agent comps and round results for past series are stored. Buy types and ults start building up from the next live match.
 
 Without `GRID_API_KEY`, the workflow publishes a preview built from made-up sample data, with a banner saying so.
 
-GitHub pauses scheduled workflows in public repos after 60 days with no commits. If that happens, re-enable the workflow from the Actions tab.
+GitHub pauses scheduled workflows in public repos after 60 days with no activity. The workflow commits a snapshot of the site's aggregated stats to `backup/stats.json` once a month, which should prevent that. If it ever happens, re-enable the workflow from the Actions tab.
+
+### How full live matches are caught
+GitHub starts scheduled runs only about once an hour, so `.github/workflows/update.yml` doesn't rely on one starting at the right moment:
+
+- **Waiting:** if a series is scheduled in the next 3 hours, the run stays and checks every 30 seconds whether it has started.
+- **Watching:** each live series is polled every 10 seconds, evenly spaced to fit GRID's limit. The site is republished every hour meanwhile.
+- **Handoff:** GitHub stops any job after 6 hours. From 4.5 hours on, the run ends at the first moment no map is being played, or after about 5.5 hours at the latest. If a series is still live or due, it starts the next run, which is watching again about a minute later. Ult points and the last round are stored, so an ult during the gap is still noticed. A buy phase that falls entirely inside the gap is missed.
+- **Stopping:** with nothing live or due, a run ends within a minute or so and starts nothing. Series scheduled more than 12 hours ago are ignored, so a series GRID never closes can't keep it going.
+
+To test the handoff, use *Actions → Update tracker → Run workflow* and tick `test_handoff`.
 
 ## Run it locally
 
@@ -84,7 +94,7 @@ python -m unittest discover -s tests -t .
 ## How it works
 
 1. **Collect** (`tracker/collect.py`): lists Valorant series from Central Data and stores maps, comps and rounds for each finished series.
-2. **Live** (`tracker/live.py`): finds live series and polls each one within the per-series limit, recording round economy and ult usage.
+2. **Live** (`tracker/live.py`): waits for scheduled series, then polls each live one within the per-series limit, recording round economy and ult usage.
 3. **Store** (`tracker/db.py`): saves everything to SQLite.
 4. **Analyze** (`tracker/analyze.py`): writes aggregated rows only to `site/data.json`.
 5. **Share** (`site/`): a static dashboard that filters and sums those rows in the browser.

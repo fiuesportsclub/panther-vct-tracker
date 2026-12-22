@@ -1,0 +1,63 @@
+name: Save and publish
+description: >
+  Copy the live database, save it to the Actions cache, rebuild the dashboard and publish it.
+  The live poller keeps running in the background the whole time.
+inputs:
+  name:
+    description: Unique name for this step within the run (used for the cache key and artifact).
+    required: true
+  at-minute:
+    description: Wait until this many minutes after the poller started. Skipped if the poller ends first.
+    default: "0"
+  deploy:
+    description: Publish to GitHub Pages.
+    default: "true"
+outputs:
+  page_url:
+    description: Address of the published site.
+    value: ${{ steps.deploy.outputs.page_url }}
+runs:
+  using: composite
+  steps:
+    - id: wait
+      shell: bash
+      run: |
+        if [ "${{ inputs.at-minute }}" = "0" ] || .github/scripts/wait-for-poller.sh "${{ inputs.at-minute }}"; then
+          echo "go=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "go=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Build dashboard data
+      if: steps.wait.outputs.go == 'true'
+      shell: bash
+      run: |
+        if [ -n "$GRID_API_KEY" ]; then
+          python -m tracker --db work/tracker.db checkpoint data/tracker.db
+          python -m tracker --db data/tracker.db analyze
+        else
+          echo "::warning::GRID_API_KEY secret is not set; publishing the sample-data preview."
+          python -m tracker sample
+        fi
+
+    # The database lives in the Actions cache (never in the public repo or an unencrypted artifact).
+    - name: Save database
+      if: steps.wait.outputs.go == 'true' && env.GRID_API_KEY != ''
+      uses: actions/cache/save@v4
+      with:
+        path: data/tracker.db
+        key: tracker-db-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.name }}
+
+    - uses: actions/configure-pages@v5
+      if: steps.wait.outputs.go == 'true' && inputs.deploy == 'true'
+    - uses: actions/upload-pages-artifact@v3
+      if: steps.wait.outputs.go == 'true' && inputs.deploy == 'true'
+      with:
+        path: site
+        name: pages-${{ github.run_attempt }}-${{ inputs.name }}
+    - name: Deploy to GitHub Pages
+      id: deploy
+      if: steps.wait.outputs.go == 'true' && inputs.deploy == 'true'
+      uses: actions/deploy-pages@v4
+      with:
+        artifact_name: pages-${{ github.run_attempt }}-${{ inputs.name }}
