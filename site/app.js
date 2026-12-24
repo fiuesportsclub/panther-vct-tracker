@@ -30,7 +30,7 @@ function renderKpis() {
   const c = DATA.counts;
   const items = [
     [c.series, "Series stored"],
-    [c.maps, "Maps stored"],
+    [c.maps, "Maps with a complete record"],
     [c.rounds_with_economy, "Rounds with economy (live only)"],
     [c.ults, "Ults captured (live only)"],
   ];
@@ -55,7 +55,8 @@ function renderUltWinRates() {
   }]));
   for (const r of DATA.ult_rounds.filter((x) => match(x) && agents.has(x.agent))) {
     const a = agents.get(r.agent);
-    for (const k of ["all", r.mirror ? "mirror" : "clean"]) { a[k].n += r.rounds; a[k].won += r.won; }
+    const split = r.mirror == null ? [] : [r.mirror ? "mirror" : "clean"]; // null: can't tell if it was a mirror
+    for (const k of ["all", ...split]) { a[k].n += r.rounds; a[k].won += r.won; }
     a.first.n += r.first_rounds || 0; a.first.won += r.first_won || 0;
   }
   const { key, by, desc } = ultSort;

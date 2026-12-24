@@ -25,7 +25,7 @@ Each round is classified by the team's total loadout value, then win rates are c
 The loadout used is the highest team value seen while all ten players were still alive. Pistol rounds (1 and 13) are left out. The thresholds are in `tracker/analyze.py` (`BUY_TYPES`).
 
 ### Ultimate usage
-For every agent: the round win rate when a team uses that ult, with mirrors (both teams use the same agent's ult) included, left out and on their own, plus how often the team that ulted first wins a mirror. Also: how many ults, whether the ult came while the team was ahead, even or behind on players, the team's buy at the time, and the round clock.
+For every agent: the round win rate when a team uses that ult, with mirrors (both teams use the same agent's ult) included, left out and on their own, plus how often the team that ulted first wins a mirror. Also: how many ults, whether the ult came while the team was ahead, even or behind on players, the team's buy that round, and the round clock. If the other team may also have used the same ult but it can't be placed for sure, the round counts in the total but not as with or without a mirror.
 
 ## Team scrims page
 
@@ -39,9 +39,12 @@ Open Access includes the **Central Data** and **Series State** APIs only. The Se
 |---|---|---|
 | Agent comps, maps, round results, sides | Yes, including past series | final series state |
 | Buy types | **Live only** | Money and loadout value exist only on the current-map snapshot, not per round, so the tracker polls live series about every 10 seconds and records each round's loadout. Past matches can't be backfilled. |
-| Ult usage | **Live only, inferred** | There are no ult-cast events. A player's `ultimatePoints` dropping between polls counts as an ult. Timing is to within about 10 seconds. Player advantage and clock come from the first poll after the ult. If a round ends and the next starts between two polls, the ult goes to the previous round when the new round still shows all ten players alive (nobody ults in the buy phase). Otherwise it is counted but left out of round win rates. |
+| Ult usage | **Live only, inferred** | There are no ult-cast events. A player's `ultimatePoints` dropping by 4 or more between polls counts as an ult. The game's own changes don't: it sets everyone to zero at half-time and to 3 short of full before each overtime round. Timing is to within about 10 seconds. Player advantage and clock come from the first poll after the ult, if it was still the same round. If a round ends and the next starts between two polls, the ult goes to the previous round when the new one is certainly still in its buy phase (nobody can ult then). Otherwise it is counted but left out of round win rates. |
 
 The field list was checked against a public copy of GRID's Series State schema. Confirm it against the live API with your key (see "Test with the sandbox feed").
+
+### Maps that are left out
+In a small number of maps GRID's own record is wrong: rounds are missing, rounds replayed after a rollback are still there, or the same map is listed twice. A finished map only counts if its record fits the rules of the game: a possible final score, the winner ahead, one stored result for every point of the score, and sides that swap once, after round 12. The site shows how many maps pass, and `counts.maps_left_out` in `site/data.json` how many don't. The checks are in `tracker/analyze.py` (`_complete` and `_left_out_maps`).
 
 ## Setup
 
@@ -59,7 +62,7 @@ GitHub starts scheduled runs only about once an hour, so `.github/workflows/upda
 
 - **Waiting:** if a series is scheduled in the next 3 hours, the run stays and checks every 30 seconds whether it has started.
 - **Watching:** each live series is polled every 10 seconds, evenly spaced to fit GRID's limit. The site is republished every hour meanwhile.
-- **Handoff:** GitHub stops any job after 6 hours. From 4.5 hours on, the run ends at the first moment no map is being played, or after about 5.5 hours at the latest. If a series is still live or due, it starts the next run, which is watching again about a minute later. Ult points and the last round are stored, so an ult during the gap is still noticed. A buy phase that falls entirely inside the gap is missed.
+- **Handoff:** GitHub stops any job after 6 hours. From 4.5 hours on, the run ends at the first moment no map is being played, or after about 5.5 hours at the latest. If a series is still live or due, it starts the next run, which is watching again about a minute later. Ult points and the last round are stored, so an ult during the gap is still noticed, though it may not be placeable in one round. A buy phase that falls entirely inside the gap is missed.
 - **Stopping:** with nothing live or due, a run ends within a minute or so and starts nothing. Series scheduled more than 12 hours ago are ignored, so a series GRID never closes can't keep it going.
 
 To test the handoff, use *Actions → Update tracker → Run workflow* and tick `test_handoff`.

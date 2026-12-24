@@ -32,7 +32,7 @@
     <section>
       <h2>Round win rate when a team ults, every agent</h2>
       <p class="note">Each row counts the rounds where a team used that agent's ult, once per team. A mirror is a round where both teams used the same agent's ult. One of them always wins, so mirrors come out at exactly 50% and pull "All rounds" toward 50%. "Ulted first in mirror" is how often the team that used it first won, leaving out mirrors where both ults showed up in the same check. Select a column heading to sort.</p>
-      <p class="note">Only matches the tracker watched live are included. It checks every 10 seconds or so and counts an ult when a player's ultimate points drop. Ults that can't be placed in one round for sure are left out.</p>
+      <p class="note">Only matches the tracker watched live are included. It checks every 10 seconds or so and counts an ult when a player's ultimate points drop, except when the game resets them at half-time or before an overtime round. Ults that can't be placed in one round for sure are left out. If the other team's matching ult is one of those, the round counts only under "All rounds".</p>
       <div class="table-wrap"><table id="ult-winrates"></table></div>
     </section>
 
