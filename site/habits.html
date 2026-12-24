@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ranked habits</title>
+  <meta name="claude:search" content="A VALORANT ranked review tool that shows which repeated mistakes cost a player rounds, such as dying first, dying untraded or losing on one map. Pick a habit to see its rate against similar players, every round it happened in, recent change and rounds to rewatch. White page with black type and red marks. Runs on made-up sample matches.">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..112,400..800&display=swap">
+  <link rel="stylesheet" href="habits/habits.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Ranked habits</h1>
+      <p>Sample data: this player and every match are made up.</p>
+    </div>
+    <form id="controls">
+      <label for="who">Sample player <select id="who"></select></label>
+      <label for="last">Matches <select id="last"></select></label>
+      <label for="map">Map <select id="map"></select></label>
+    </form>
+  </header>
+
+  <main>
+    <nav aria-label="Habits">
+      <div id="summary"></div>
+      <div id="list"></div>
+      <p class="small">The black line on each bar is the comparison group. Habits overlap, so their round costs don't add up.</p>
+    </nav>
+    <article id="detail" tabindex="-1" aria-live="polite"></article>
+  </main>
+
+  <section class="signin">
+    <div>
+      <h2>Check your own matches</h2>
+      <p>Sign in with Riot to run this on your ranked matches. Only you see the result. Other players in your matches count only toward averages and are never named.</p>
+      <p><strong>Linking your Riot account makes your player data public.</strong> By signing in you opt in to sharing your VALORANT match data. You can stop sharing and delete it at any time.</p>
+    </div>
+    <div>
+      <button type="button" disabled>Sign in with Riot</button>
+      <p class="small">Turns on after Riot approves the app.</p>
+    </div>
+  </section>
+
+  <footer>
+    <p><a href="https://stats.mossmaiolo.com/terms.html">Terms</a> <a href="https://stats.mossmaiolo.com/privacy.html">Privacy</a></p>
+    <p>Panther Esports Stats was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+  </footer>
+  <div id="tip" role="tooltip" hidden></div>
+
+  <script src="habits/content.js"></script>
+  <script src="habits/sample.js"></script>
+  <script src="habits/engine.js"></script>
+  <script src="habits/page.js"></script>
+</body>
+</html>
