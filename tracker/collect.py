@@ -71,6 +71,13 @@ def upsert_series_list(conn: sqlite3.Connection, nodes: list[dict]) -> None:
     conn.commit()
 
 
+def comp_of(agents: list[str | None]) -> str | None:
+    """The five agents a team played, or None if they aren't known for sure. GRID sometimes lists
+    a substitute or coach as well, without an agent."""
+    played = [a for a in agents if a]
+    return ",".join(sorted(played)) if len(played) == 5 and len(set(played)) == 5 else None
+
+
 def store_summary(conn: sqlite3.Connection, series_id: str, state: dict) -> None:
     """Write maps, comps and rounds from a seriesState answer (finished or partial)."""
     for g in state.get("games") or []:
@@ -87,12 +94,12 @@ def store_summary(conn: sqlite3.Connection, series_id: str, state: dict) -> None
             agents = []
             for p in t.get("players") or []:
                 agent = ((p.get("character") or {}).get("name") or "").title() or None
-                agents.append(agent or "?")
+                agents.append(agent)
                 conn.execute(
                     "INSERT OR REPLACE INTO map_players VALUES (?,?,?,?,?)",
                     (g["id"], t["id"], p["id"], p.get("name"), agent),
                 )
-            comp = ",".join(sorted(agents)) if len(agents) == 5 else None
+            comp = comp_of(agents)
             conn.execute(
                 "INSERT OR REPLACE INTO map_teams VALUES (?,?,?,?,?,?)",
                 (g["id"], t["id"], t.get("name"), int(bool(t.get("won"))), t.get("score"), comp),

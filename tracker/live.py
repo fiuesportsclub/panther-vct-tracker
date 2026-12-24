@@ -6,7 +6,8 @@ per minute) and records:
 
   * round economy: the highest team loadout value seen while all ten players were alive,
     which is the closest snapshot to "what each team bought";
-  * ult usage: a player's ultimatePoints dropping between two polls means they used their ult.
+  * ult usage: a player's ultimatePoints dropping between two polls means they used their ult,
+    except when the game itself lowers everyone's points (see points_reset).
 
 The data is delayed 5 minutes by GRID; that does not matter for these stats.
 """
@@ -37,6 +38,17 @@ LATE = dt.timedelta(hours=3)
 LOOKBACK = dt.timedelta(hours=12)
 # Give up (and fail visibly) after this long without one successful answer from GRID.
 MAX_OUTAGE_SECONDS = 900
+# A cast takes an ult from full (6 or more points) to zero. A drop of 3 or less is not a cast: every
+# overtime round starts with all players set to 3 points short of full, which lowers anyone above that.
+MIN_ULT_DROP = 4
+FIRST_ROUND_OF_SECOND_HALF = 13
+# Every round opens with a buy phase of at least 30 seconds, in which nobody can ult. If the last
+# poll was this recent and saw the previous round, the new round is still in its buy phase.
+BUY_PHASE_SECONDS = 25
+# After a longer gap the round clock can still show it: buy phases count down from 30 or 45, and the
+# playing time only gets down to 45 at least 85 seconds (30 of buying, 55 of play) into a round.
+BUY_CLOCK_MAX = 45
+BUY_CLOCK_MAX_GAP = 80
 TRANSIENT = (GridError, OSError, http.client.HTTPException, ValueError)
 
 
@@ -52,15 +64,47 @@ def current_round(game: dict) -> int | None:
     return None
 
 
-def place_ult(rnd: int | None, prev_round: int | None, all_alive: bool) -> tuple[int | None, bool, str | None]:
+def lineup(team: dict) -> list[dict]:
+    """The team's players in the map. GRID sometimes also lists a substitute or coach, without an agent."""
+    players = team.get("players") or []
+    return [p for p in players if (p.get("character") or {}).get("name")] or players
+
+
+def points_reset(rnd: int | None, prev_round: int | None, points: list[int | None]) -> bool:
+    """True if ultimate points went down because the second half began, not because of ults.
+
+    The game sets everyone to zero at half-time. Seen from one poll to the next that looks like
+    up to ten ults at once. An ult cast in the last seconds of round 12 can't be told apart from
+    the reset, so it is not counted either.
+    """
+    if points and all(p == 0 for p in points):
+        return True
+    if rnd is None:
+        return False
+    if prev_round is None:
+        return rnd == FIRST_ROUND_OF_SECOND_HALF
+    return prev_round < FIRST_ROUND_OF_SECOND_HALF <= rnd
+
+
+def still_buying(all_alive: bool, gap_seconds: float, clock_seconds: int | None) -> bool:
+    """True if a round that started after the last poll is certainly still in its buy phase."""
+    if not all_alive:
+        return False
+    if gap_seconds <= BUY_PHASE_SECONDS:
+        return True
+    return clock_seconds is not None and 0 < clock_seconds <= BUY_CLOCK_MAX and gap_seconds <= BUY_CLOCK_MAX_GAP
+
+
+def place_ult(rnd: int | None, prev_round: int | None, buying: bool) -> tuple[int | None, bool, str | None]:
     """Decide which round an ult belongs to when its points dropped between two polls.
 
-    rnd is the live round at this poll, prev_round the live round at the previous poll.
+    rnd is the live round at this poll, prev_round the live round at the previous poll, and
+    buying says whether rnd is certainly still in its buy phase (see still_buying).
     Returns (round_no, uncertain, reason); reason is None when both polls saw the same round.
 
     Polls are about 10 seconds apart, so a round can end and the next begin between them.
-    If the new round still shows all ten players alive, it is still in (or just past) the buy
-    phase, where nobody ults, so the ult was cast at the end of the previous round.
+    Nobody ults in the buy phase, so an ult first seen there was cast at the end of the previous
+    round. After a longer gap in the polling, it could have been cast in either round.
     """
     if rnd is not None and rnd == prev_round:
         return rnd, False, None
@@ -70,9 +114,9 @@ def place_ult(rnd: int | None, prev_round: int | None, all_alive: bool) -> tuple
         return rnd, True, "no_previous_round"
     if rnd - prev_round != 1:
         return rnd, True, "rounds_skipped"
-    if all_alive:
-        return prev_round, False, "round_change_all_alive"
-    return rnd, True, "round_change_after_death"
+    if buying:
+        return prev_round, False, "round_change_buy_phase"
+    return rnd, True, "round_change_in_play"
 
 
 class SeriesTracker:
@@ -86,10 +130,12 @@ class SeriesTracker:
         self.conn, self.series_id = conn, series_id
         self.ult_points: dict[tuple[str, str], int] = {}  # (game_id, player_id) -> points
         self.last_round: dict[str, int | None] = {}
+        self.last_seen: dict[str, dt.datetime] = {}  # when each map was last polled
         self.in_play = False  # a map was being played at the last poll
-        for r in conn.execute("SELECT game_id, last_round, ult_points FROM live_state WHERE series_id = ?",
+        for r in conn.execute("SELECT game_id, last_round, ult_points, updated_at FROM live_state WHERE series_id = ?",
                               (series_id,)):
             self.last_round[r["game_id"]] = r["last_round"]
+            self.last_seen[r["game_id"]] = dt.datetime.fromisoformat(r["updated_at"].replace("Z", "+00:00"))
             for player, pts in json.loads(r["ult_points"]).items():
                 self.ult_points[(r["game_id"], player)] = pts
 
@@ -110,7 +156,7 @@ class SeriesTracker:
             rnd = current_round(g)
             prev_round = self.last_round.get(g["id"])
             teams = g.get("teams") or []
-            alive = {t["id"]: sum(1 for p in t.get("players") or [] if p.get("alive")) for t in teams}
+            alive = {t["id"]: sum(1 for p in lineup(t) if p.get("alive")) for t in teams}
             all_alive = len(teams) == 2 and all(n == 5 for n in alive.values())
 
             if rnd is not None and all_alive:
@@ -129,6 +175,11 @@ class SeriesTracker:
                     found["economy"] += 1
 
             clock = g.get("clock") or {}
+            seen = self.last_seen.get(g["id"])
+            gap = (captured_at - seen).total_seconds() if seen else float("inf")
+            self.last_seen[g["id"]] = captured_at
+            buying = still_buying(all_alive, gap, clock.get("currentSeconds"))
+            reset = points_reset(rnd, prev_round, [p.get("ultimatePoints") for t in teams for p in lineup(t)])
             for t in teams:
                 enemy = next((o for o in teams if o["id"] != t["id"]), None)
                 for p in t.get("players") or []:
@@ -138,9 +189,9 @@ class SeriesTracker:
                         continue
                     before = self.ult_points.get(key)
                     self.ult_points[key] = pts
-                    if before is None or pts >= before or before == 0:
+                    if before is None or before - pts < MIN_ULT_DROP or reset:
                         continue
-                    round_no, uncertain, reason = place_ult(rnd, prev_round, all_alive)
+                    round_no, uncertain, reason = place_ult(rnd, prev_round, buying)
                     self.conn.execute(
                         """INSERT OR IGNORE INTO ult_uses (game_id, round_no, round_uncertain, prev_round,
                              round_reason, team_id, player_id, player_name, agent, points_before, clock_seconds,
